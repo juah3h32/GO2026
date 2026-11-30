@@ -275,7 +275,11 @@ export async function POST({ request }) {
     // puede congelarse al devolver la Response y la escritura se perdía.
     await handleOwnMessage(msg).catch(() => {});
   }
-  if (!msg || msg.fromMe) {
+  // "message.any" duplica TODOS los entrantes que ya llegan por "message". Solo se
+  // usa para detectar mensajes propios (fromMe, arriba); los entrantes se ignoran
+  // aqui para no procesar dos veces (doble Whisper, doble descarga de CV).
+  const evtName = body?.event || body?.eventType || '';
+  if (!msg || msg.fromMe || evtName === 'message.any') {
     return new Response(JSON.stringify({ ok: true, ignored: true }), { headers: { 'Content-Type': 'application/json' } });
   }
 
