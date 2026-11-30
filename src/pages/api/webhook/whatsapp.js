@@ -36,7 +36,7 @@ import { claimWAIncoming, resetWAReply, updateWAIncomingReply, getWAAuthorizedBy
 import { parseCatalogIntent, validateCatalogChange } from '../../../lib/wa-catalog-parser.js';
 import { applyCatalogChange } from '../../../lib/wa-catalog-sync.js';
 import { handleCatalogCommand } from '../../../lib/wa-catalog-handler.js';
-import { sendWAText, sendWAPDF, generateReportPDF, sendTyping, transcribeAudio } from '../../../lib/notify.js';
+import { sendWAText, sendWAPDF, generateReportPDF, sendTyping, transcribeAudio, toWhatsAppJid } from '../../../lib/notify.js';
 import { ejecutarComando } from '../../../lib/wa-commands.js';
 import { ejecutarAsistente } from '../../../lib/wa-assistant.js';
 
@@ -75,13 +75,12 @@ async function pauseBotFor(msgOrPhone) {
   await Promise.all(ids.map(id => setConfig(pauseKey(id), until).catch(() => {})));
 }
 
-// true si el chat sigue dentro de la ventana de pausa.
+// true si el chat sigue dentro de la ventana de pausa. Si la DB falla, LANZA el
+// error: el caller aplica fail-safe (tratar como pausado), nunca "responder de mas".
 async function isBotPausedFor(msg) {
   for (const id of chatIds(msg)) {
-    try {
-      const until = Number(await getConfig(pauseKey(id))) || 0;
-      if (until > Date.now()) return true;
-    } catch {}
+    const until = Number(await getConfig(pauseKey(id))) || 0;
+    if (until > Date.now()) return true;
   }
   return false;
 }
@@ -135,7 +134,47 @@ async function handleOwnMessage(msg) {
 // Envio del bot: registra el texto (para reconocer su eco) y luego envia.
 async function sendBot(msg, text) {
   await recordBotSent(msg, text);
-  return sendWAText(msg.phone || msg.chatId, text);
+  return sendWAText(msg.chatId || msg.phone, text);
+}
+
+// ── Detección de handoff humano cuando el admin contesta DESDE el dashboard de
+// WAHooks (no desde su celular). Ahí WAHooks no siempre manda el webhook "fromMe"
+// que usa pauseBotFor arriba, así que antes de que BotGO conteste al público
+// revisamos directo en WAHooks si alguien (humano) ya escribió en ese chat hace
+// poco. Si el texto coincide con algo que EL BOT ya mandó (guardado en
+// wa_incoming), es nuestro propio eco — no cuenta como intervención humana.
+const HUMAN_TAKEOVER_WINDOW_SEC = 10 * 60; // 10 min
+const WA_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36';
+
+async function humanRepliedRecently(phone, chatId) {
+  const cfg = await getWagoConfig().catch(() => null);
+  if (!cfg?.url || !cfg?.token || !cfg?.connectionId) return false;
+  const base = `${cfg.url.replace(/\/$/, '')}/api/connections/${cfg.connectionId}`;
+  const jid  = chatId || toWhatsAppJid(phone);
+
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 6000);
+  let msgs;
+  try {
+    const res = await fetch(`${base}/chats/${encodeURIComponent(jid)}/messages?limit=5`, {
+      headers: { Authorization: `Bearer ${cfg.token}`, 'User-Agent': WA_UA, Accept: 'application/json' },
+      signal: ctrl.signal,
+    });
+    if (!res.ok) return false;
+    msgs = await res.json();
+  } catch { return false; } finally { clearTimeout(t); }
+  if (!Array.isArray(msgs)) return false;
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  const recientesFromMe = msgs.filter(m => m?.fromMe && (nowSec - Number(m?.timestamp || 0)) < HUMAN_TAKEOVER_WINDOW_SEC);
+  if (!recientesFromMe.length) return false;
+
+  const historial  = await getRecentWAHistory(phone, 6).catch(() => []);
+  const textosBot  = new Set(historial.filter(h => h.role === 'assistant').map(h => String(h.content || '').trim()));
+  return recientesFromMe.some(m => {
+    const texto = String(m?.body || m?.text || '').trim();
+    return texto && !textosBot.has(texto);
+  });
 }
 
 // Cooldown del aviso "solo entiendo texto/audio" — si alguien manda varios
@@ -264,9 +303,10 @@ export async function handleIncomingMessage(msg, origin) {
   // Los números autorizados (admins) nunca se pausan.
   const authorizedEarly = await getWAAuthorizedByPhone(msg.phone).catch(() => null);
   if (!authorizedEarly) {
-    const pausaGlobal = await getConfig('bot_general_paused').catch(() => null);
+    // FAIL-SAFE: si la DB falla, se trata como pausado (no contestar encima de un humano).
+    const pausaGlobal = await getConfig('bot_general_paused').catch(() => '1');
     const enPausa = pausaGlobal === '1' || pausaGlobal === 1 || pausaGlobal === true
-      || await isBotPausedFor(msg).catch(() => false);
+      || await isBotPausedFor(msg).catch(() => true);
     if (enPausa) {
       // Se registra el mensaje (visible en el panel) y se marca como atendido por
       // humano para que ningún reintento lo conteste después de la pausa.
@@ -287,7 +327,31 @@ export async function handleIncomingMessage(msg, origin) {
   // CV adjunto por WhatsApp (PDF/imagen mandado como documento, con o sin caption).
   // Se descarga y se deja "en espera" por teléfono — cuando el PASO 9 guarde el
   // registro (chat.js), lo recoge y lo adjunta, igual que ya pasa en el flujo web.
+  //
+  // OJO: cualquier PDF/imagen (catálogo, factura, meme) matchea isDocument — antes
+  // se etiquetaba TODO como CV sin revisar nada, y el bot contestaba "Recibí tu CV...
+  // seguimos con tu registro" aunque fuera un catálogo reenviado. Ahora solo se trata
+  // como CV si el nombre del archivo lo sugiere o si la conversación reciente ya
+  // venía de reclutamiento/vacantes.
   if (msg.isDocument && (msg.mediaUrl || msg.mediaBase64)) {
+    const filename = String(msg.mediaFileName || msg.docCaption || '').toLowerCase();
+    const RE_CV_FILENAME    = /\bcv\b|curricul|resume|hoja\s*de\s*vida/i;
+    // OJO: "trabaj" solo (sin registrar) es DEMASIADO ancho — matchea "factura para
+    // mi trabajo" y etiqueta cualquier PDF como CV. Solo términos específicos de
+    // reclutamiento.
+    const RE_RECLUTAMIENTO  = /vacante|reclutamiento|postul|empleo|\bpuesto\b|contratac|entrevista/i;
+    let esCV = RE_CV_FILENAME.test(filename) || RE_RECLUTAMIENTO.test(msg.body || '');
+    if (!esCV) {
+      const historialDoc = await getRecentWAHistory(msg.phone, 6).catch(() => []);
+      esCV = historialDoc.some(m => RE_RECLUTAMIENTO.test(m.content || ''));
+    }
+
+    // Se guarda SIEMPRE (TTL 30 min, solo se adjunta si el PASO 9 de chat.js
+    // realmente completa un registro de reclutamiento) — así nunca se pierde un
+    // CV real por un heurístico de palabras que no detectó el contexto (ej. el
+    // adjunto llega en medio del flujo sin que la conversación reciente mencione
+    // "vacante"/"empleo" otra vez). El heurístico `esCV` solo decide el TEXTO del
+    // ack, no si se guarda.
     try {
       const MAX_CV_BYTES = 6 * 1024 * 1024; // mismo límite que el resto del sitio
       let buf = null;
@@ -309,15 +373,17 @@ export async function handleIncomingMessage(msg, origin) {
     // Si lo mandó sin caption de texto, confirmamos recepción aquí mismo (no lo
     // dejamos "ignorado" en silencio) y seguimos esperando el resto del flujo.
     if (!msg.body) {
-      const claimCV = await claimWAIncoming({ phone: msg.phone, body: '[cv-adjunto]', msgId: msg.msgId })
+      const claimCV = await claimWAIncoming({ phone: msg.phone, body: esCV ? '[cv-adjunto]' : '[archivo-adjunto]', msgId: msg.msgId })
         .catch(() => ({ id: null, claimed: false }));
       if (!claimCV.claimed) return 'busy-or-done';
-      const ack = 'Recibí tu CV, gracias 📎 En un momento seguimos con tu registro.';
+      const ack = esCV
+        ? 'Recibí tu CV, gracias 📎 En un momento seguimos con tu registro.'
+        : 'Recibí tu archivo, gracias 📎 ¿En qué puedo ayudarte?';
       try {
         await sendBot(msg, ack);
         if (claimCV.id) await updateWAIncomingReply(claimCV.id, ack).catch(() => {});
       } catch (e) { console.error('[webhook/wa] CV ack error:', e.message); }
-      return 'cv-staged';
+      return esCV ? 'cv-staged' : 'doc-ack-generic';
     }
   }
 
@@ -356,7 +422,7 @@ export async function handleIncomingMessage(msg, origin) {
   const savedId = claim.id;
 
   // Comportamiento humano: mostrar "escribiendo…" mientras procesa
-  sendTyping(msg.phone || msg.chatId, true).catch(() => {});
+  sendTyping(msg.chatId || msg.phone, true).catch(() => {});
 
   // Verificar si es número autorizado
   const authorized = await getWAAuthorizedByPhone(msg.phone).catch(() => null);
@@ -374,7 +440,7 @@ export async function handleIncomingMessage(msg, origin) {
       || /^(menu|ayuda|help|comandos|funciones|opciones)[?!.]*$/.test(bodyNorm)
       || /^(que puedes hacer|que sabes hacer|que puedo pedirte|que haces)[?!.]*$/.test(bodyNorm);
     if (esMenu) {
-      sendTyping(msg.phone || msg.chatId, false).catch(() => {});
+      sendTyping(msg.chatId || msg.phone, false).catch(() => {});
       const manual = buildCapabilitiesManual(authorized);
       try {
         await sendBot(msg, manual);
@@ -430,12 +496,25 @@ export async function handleIncomingMessage(msg, origin) {
     // ── BotGO (chatbot de clientes) ──────────────────────────────────────────
     // Pausa global: si esta activada, el bot NO responde a numeros del publico
     // (no autorizados). El mensaje igual queda registrado para verlo en el panel.
-    const pausado = await getConfig('bot_general_paused').catch(() => null);
-    const pausadoPorNumero = await isBotPausedFor(msg).catch(() => false);
+    // FAIL-SAFE: si getConfig truena (blip de Turso/red), default a PAUSADO — un
+    // fallo silencioso NUNCA debe traducirse en "mandar de mas" cuando el admin
+    // explicitamente apago la automatizacion.
+    let pausado;
+    try { pausado = await getConfig('bot_general_paused'); }
+    catch (e) { console.error('[webhook/wa] getConfig(bot_general_paused) fallo — fail-safe a pausado:', e.message); pausado = '1'; }
+    let pausadoPorNumero;
+    try { pausadoPorNumero = await isBotPausedFor(msg); }
+    catch (e) { console.error('[webhook/wa] isBotPausedFor fallo — fail-safe a pausado:', e.message); pausadoPorNumero = true; }
     if (pausado === '1' || pausado === 1 || pausado === true) {
       console.log('[webhook/wa] Automatizacion pausada — no se responde a', msg.phone);
     } else if (pausadoPorNumero) {
       console.log('[webhook/wa] Numero en pausa (humano atendiendo o loop detectado) — no se responde a', msg.phone);
+    } else if (await humanRepliedRecently(msg.phone, msg.chatId).catch(() => false)) {
+      // El admin ya escribió a mano en este chat (ej. desde el dashboard de WAHooks,
+      // no desde su celular) — no llegó el webhook "fromMe" pero el mensaje SÍ está
+      // en el historial del chat. Nos callamos y dejamos la pausa activa 1 hora.
+      console.log('[webhook/wa] Humano ya respondió manual en el chat — pausando', msg.phone);
+      await pauseBotFor(msg);
     } else {
       // Anti-loop: si le respondimos demasiadas veces seguidas a este numero en
       // poco tiempo, probablemente del otro lado tambien hay un bot auto-respondiendo
@@ -474,7 +553,7 @@ export async function handleIncomingMessage(msg, origin) {
   }
 
   // Detener "escribiendo…" antes de enviar la respuesta
-  sendTyping(msg.phone || msg.chatId, false).catch(() => {});
+  sendTyping(msg.chatId || msg.phone, false).catch(() => {});
 
   // Enviar respuesta de texto.
   // CLAVE: enviar PRIMERO y marcar en DB SOLO si el envío tuvo éxito. Si falla,
@@ -508,6 +587,9 @@ export async function handleIncomingMessage(msg, origin) {
       const secret   = process.env.CRON_SECRET_EXTERNAL || import.meta.env?.CRON_SECRET_EXTERNAL || '';
 
       // send-now genera el PDF y lo manda como documento (base64) a este número.
+      // OJO: send-now.js arma el chatId a mano (solo dígitos + "@s.whatsapp.net"),
+      // NO es @lid-safe como toWhatsAppJid — aquí SÍ debe ir msg.phone (el número
+      // real), nunca el chatId/@lid, o el envío se rompe.
       const r = await fetch(`${origin}/api/reports/send-now`, {
         method:  'POST',
         headers: { 'Content-Type': 'application/json', 'x-cron-secret': secret },
@@ -533,7 +615,7 @@ export async function handleIncomingMessage(msg, origin) {
       const { buffer, filename } = await generateReportPDF(replyPdfData, logoBase64);
       let docOk = false;
       for (let i = 0; i < 3 && !docOk; i++) {
-        try { await sendWAPDF(msg.phone || msg.chatId, buffer, filename); docOk = true; }
+        try { await sendWAPDF(msg.chatId || msg.phone, buffer, filename); docOk = true; }
         catch (e) { console.error(`[webhook/wa] sendWAPDF(pdfData) intento ${i + 1}:`, e.message); }
       }
       if (!docOk) await sendBot(msg, 'No pude enviar el PDF. Pídemelo de nuevo, por favor.');

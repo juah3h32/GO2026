@@ -829,7 +829,7 @@ function LeadsLineChart({ leads = [], byDay: byDayProp = null }) {
   const maxIdx = vals.indexOf(Math.max(...vals));
 
   return (
-    <svg width="100%" viewBox={`-6 -6 ${W+12} ${H+PB+16}`} style={{ display:'block', overflow:'visible' }}>
+    <svg width="100%" height={220} viewBox={`-6 -6 ${W+12} ${H+PB+16}`} preserveAspectRatio="xMidYMid meet" style={{ display:'block', overflow:'visible', maxHeight:220 }}>
       <defs>
         <linearGradient id="lg2a" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stopColor={P.orange} stopOpacity="0.80"/>
@@ -3660,8 +3660,8 @@ function WAWebhookTab({ P, isMobile, isRH }) {
                 <p style={{ ...LABEL, marginBottom: 4 }}>Automatizacion del bot (publico)</p>
                 <p style={{ fontSize: 11, color: P.textDim, margin: 0, lineHeight: 1.5 }}>
                   {botPaused
-                    ? 'PAUSADO: el bot NO responde a numeros no autorizados. Los mensajes igual se registran. Los autorizados siguen funcionando.'
-                    : 'ACTIVO: el bot responde automaticamente a cualquier numero que escriba.'}
+                    ? 'PAUSADO: el bot NO responde a numeros no autorizados y los reportes programados NO se envian. Los mensajes igual se registran. Los autorizados siguen funcionando.'
+                    : 'ACTIVO: el bot responde automaticamente a cualquier numero que escriba y los reportes programados se envian normal.'}
                 </p>
               </div>
               <button onClick={toggleBotPause}
