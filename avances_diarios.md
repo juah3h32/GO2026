@@ -41,3 +41,9 @@
 **Bloqueo:** Proposito del proyecto por definir
 **Siguiente:** JUANPA describe el objetivo del sitio
 **Semaforo:** Amarillo
+
+## 30/11/2026
+- Que hice: fix bot WhatsApp — pausa 1h por chat cuando humano escribe a mano. Parser acepta `message.any`, usa `to` en fromMe, distingue eco del bot (source=api / texto reciente), pausa antes de cualquier envio, await en Vercel.
+- Evidencia: `src/pages/api/webhook/whatsapp.js`. Pruebas locales parser + pausa OK. Sin deploy.
+- Pendiente: activar evento `message.any` en webhook WAGO. Deploy.
+- Semaforo: amarillo (sin deploy)

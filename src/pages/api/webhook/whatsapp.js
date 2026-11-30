@@ -50,27 +50,92 @@ function getLogoBase64() {
 
 // ── Pausa del bot por número (handoff humano + anti-loop bot-contra-bot) ─────
 // Reutiliza global_config (key/value) con una key por telefono — sin tocar esquema.
-const HUMAN_PAUSE_MS = 30 * 60 * 1000; // 30 min: tiempo que el bot calla si un humano ya respondió a mano
+const HUMAN_PAUSE_MS = 60 * 60 * 1000; // 1 hora: el bot calla si un humano escribio a mano en ese chat (se renueva con cada mensaje manual)
 const FLOOD_WINDOW_MIN  = 3;  // ventana para contar auto-respuestas seguidas a un mismo numero
 const FLOOD_MAX_REPLIES = 6;  // mas de esto en la ventana = probable loop con otro bot
 
-function pauseKey(phone) {
-  return `wa_pause_${String(phone || '').replace(/[^a-zA-Z0-9]/g, '')}`;
+function pauseKey(id) {
+  return `wa_pause_${String(id || '').replace(/[^a-zA-Z0-9]/g, '')}`;
 }
 
-// Marca el número como "en pausa" (humano atendiendo o loop detectado) por HUMAN_PAUSE_MS.
-async function pauseBotFor(phone) {
-  if (!phone) return;
-  try { await setConfig(pauseKey(phone), String(Date.now() + HUMAN_PAUSE_MS)); } catch {}
+// Identificadores del chat: numero real + chatId (@lid). Se pausan/consultan ambos
+// porque un mismo cliente puede llegar como numero real en un evento y como @lid en otro.
+function chatIds(msg) {
+  const ids = new Set();
+  if (msg?.phone) ids.add(String(msg.phone));
+  const c = cleanPhone(String(msg?.chatId || ''));
+  if (c) ids.add(c);
+  return [...ids];
 }
 
-// true si el número sigue dentro de la ventana de pausa.
-async function isBotPausedFor(phone) {
-  if (!phone) return false;
-  try {
-    const until = Number(await getConfig(pauseKey(phone))) || 0;
-    return until > Date.now();
-  } catch { return false; }
+// Marca el chat como "en pausa" (humano atendiendo o loop detectado) por HUMAN_PAUSE_MS.
+async function pauseBotFor(msgOrPhone) {
+  const ids = typeof msgOrPhone === 'object' ? chatIds(msgOrPhone) : [String(msgOrPhone || '')].filter(Boolean);
+  const until = String(Date.now() + HUMAN_PAUSE_MS);
+  await Promise.all(ids.map(id => setConfig(pauseKey(id), until).catch(() => {})));
+}
+
+// true si el chat sigue dentro de la ventana de pausa.
+async function isBotPausedFor(msg) {
+  for (const id of chatIds(msg)) {
+    try {
+      const until = Number(await getConfig(pauseKey(id))) || 0;
+      if (until > Date.now()) return true;
+    } catch {}
+  }
+  return false;
+}
+
+// ── Eco del propio bot ────────────────────────────────────────────────────────
+// Con el evento "message.any" WhatsApp tambien reporta lo que el BOT envio
+// (fromMe:true). Eso NO es un humano: no debe pausar. Se distingue por
+// payload.source==='api' (WAHA) o, si no viene, comparando contra los ultimos
+// textos que el bot mando a ese chat (registrados ANTES de enviar).
+const BOT_ECHO_WINDOW_MS = 5 * 60 * 1000;
+function botSentKey(id) { return `wa_botsent_${String(id || '').replace(/[^a-zA-Z0-9]/g, '')}`; }
+function normText(t) { return String(t || '').replace(/\s+/g, ' ').trim().slice(0, 300); }
+
+async function recordBotSent(msg, text) {
+  const n = normText(text);
+  if (!n) return;
+  const now = Date.now();
+  await Promise.all(chatIds(msg).map(async id => {
+    try {
+      let list = [];
+      try { list = JSON.parse(await getConfig(botSentKey(id)) || '[]'); } catch {}
+      list = (Array.isArray(list) ? list : []).filter(e => now - e.t < BOT_ECHO_WINDOW_MS).slice(-9);
+      list.push({ t: now, x: n });
+      await setConfig(botSentKey(id), JSON.stringify(list));
+    } catch {}
+  }));
+}
+
+async function isBotEcho(msg) {
+  if (msg?.source === 'api' || msg?.isApiSend) return true;
+  const n = normText(msg?.body);
+  if (!n) return false; // sin texto (sticker/foto manual) → lo trata como humano
+  const now = Date.now();
+  for (const id of chatIds(msg)) {
+    try {
+      const list = JSON.parse(await getConfig(botSentKey(id)) || '[]');
+      if (Array.isArray(list) && list.some(e => now - e.t < BOT_ECHO_WINDOW_MS && e.x === n)) return true;
+    } catch {}
+  }
+  return false;
+}
+
+// Mensaje fromMe: si lo escribio un humano (no es eco del bot) → pausar el chat.
+async function handleOwnMessage(msg) {
+  if (!msg?.fromMe) return;
+  if (await isBotEcho(msg)) return;
+  await pauseBotFor(msg);
+  console.log('[webhook/wa] Mensaje manual detectado — bot en pausa 1h para', chatIds(msg).join(','));
+}
+
+// Envio del bot: registra el texto (para reconocer su eco) y luego envia.
+async function sendBot(msg, text) {
+  await recordBotSent(msg, text);
+  return sendWAText(msg.phone || msg.chatId, text);
 }
 
 // Cooldown del aviso "solo entiendo texto/audio" — si alguien manda varios
@@ -166,9 +231,10 @@ export async function POST({ request }) {
 
   const msg = parseIncoming(body);
   if (msg?.fromMe) {
-    // El dueño/admin contestó a mano desde la app de WhatsApp: pausamos el bot
-    // para este número un rato, para que no responda encima del humano.
-    pauseBotFor(msg.phone).catch(() => {});
+    // Un humano contestó a mano desde la app de WhatsApp: pausamos el bot para
+    // este chat, para que no responda encima. Con await: en Vercel la función
+    // puede congelarse al devolver la Response y la escritura se perdía.
+    await handleOwnMessage(msg).catch(() => {});
   }
   if (!msg || msg.fromMe) {
     return new Response(JSON.stringify({ ok: true, ignored: true }), { headers: { 'Content-Type': 'application/json' } });
@@ -190,8 +256,27 @@ export async function POST({ request }) {
 // responder (fallo/timeout previo), lo reintenta — así no se pierde ninguna respuesta.
 // Devuelve un string de estado para diagnóstico.
 export async function handleIncomingMessage(msg, origin) {
-  if (msg?.fromMe) pauseBotFor(msg.phone).catch(() => {});
+  if (msg?.fromMe) await handleOwnMessage(msg).catch(() => {});
   if (!msg || msg.fromMe) return 'ignored';
+
+  // Pausa por humano / global para el PUBLICO: se decide ANTES de cualquier envío
+  // (acuse de CV, aviso "solo texto", "escribiendo…"), no solo antes de la IA.
+  // Los números autorizados (admins) nunca se pausan.
+  const authorizedEarly = await getWAAuthorizedByPhone(msg.phone).catch(() => null);
+  if (!authorizedEarly) {
+    const pausaGlobal = await getConfig('bot_general_paused').catch(() => null);
+    const enPausa = pausaGlobal === '1' || pausaGlobal === 1 || pausaGlobal === true
+      || await isBotPausedFor(msg).catch(() => false);
+    if (enPausa) {
+      // Se registra el mensaje (visible en el panel) y se marca como atendido por
+      // humano para que ningún reintento lo conteste después de la pausa.
+      const c = await claimWAIncoming({ phone: msg.phone, body: msg.body || '[no-texto]', msgId: msg.msgId })
+        .catch(() => ({ id: null, claimed: false }));
+      if (c.claimed && c.id) await updateWAIncomingReply(c.id, '[pausado-humano]').catch(() => {});
+      console.log('[webhook/wa] Chat en pausa (humano atendiendo / pausa global) — no se responde a', msg.phone);
+      return 'paused';
+    }
+  }
 
   // Nota de voz: transcribir a texto y continuar como si fuera un mensaje escrito.
   if (!msg.body && msg.isAudio && msg.mediaUrl) {
@@ -229,7 +314,7 @@ export async function handleIncomingMessage(msg, origin) {
       if (!claimCV.claimed) return 'busy-or-done';
       const ack = 'Recibí tu CV, gracias 📎 En un momento seguimos con tu registro.';
       try {
-        await sendWAText(msg.phone || msg.chatId, ack);
+        await sendBot(msg, ack);
         if (claimCV.id) await updateWAIncomingReply(claimCV.id, ack).catch(() => {});
       } catch (e) { console.error('[webhook/wa] CV ack error:', e.message); }
       return 'cv-staged';
@@ -251,7 +336,7 @@ export async function handleIncomingMessage(msg, origin) {
     }
     const friendly = 'Por aquí solo puedo leer texto o notas de voz 🙂 ¿me escribes lo que necesitas?';
     try {
-      await sendWAText(msg.phone || msg.chatId, friendly);
+      await sendBot(msg, friendly);
       if (claimUn.id) await updateWAIncomingReply(claimUn.id, friendly).catch(() => {});
       return 'sent-fallback-unsupported';
     } catch (e) {
@@ -292,7 +377,7 @@ export async function handleIncomingMessage(msg, origin) {
       sendTyping(msg.phone || msg.chatId, false).catch(() => {});
       const manual = buildCapabilitiesManual(authorized);
       try {
-        await sendWAText(msg.phone || msg.chatId, manual);
+        await sendBot(msg, manual);
         if (savedId) await updateWAIncomingReply(savedId, manual).catch(() => {});
       } catch (e) { console.error('[webhook/wa] manual:', e.message); }
       return 'manual';
@@ -346,7 +431,7 @@ export async function handleIncomingMessage(msg, origin) {
     // Pausa global: si esta activada, el bot NO responde a numeros del publico
     // (no autorizados). El mensaje igual queda registrado para verlo en el panel.
     const pausado = await getConfig('bot_general_paused').catch(() => null);
-    const pausadoPorNumero = await isBotPausedFor(msg.phone).catch(() => false);
+    const pausadoPorNumero = await isBotPausedFor(msg).catch(() => false);
     if (pausado === '1' || pausado === 1 || pausado === true) {
       console.log('[webhook/wa] Automatizacion pausada — no se responde a', msg.phone);
     } else if (pausadoPorNumero) {
@@ -400,7 +485,7 @@ export async function handleIncomingMessage(msg, origin) {
   let sendStatus = 'no-reply';
   if (replyText) {
     try {
-      await sendWAText(msg.phone || msg.chatId, replyText);
+      await sendBot(msg, replyText);
       sendStatus = 'sent';
       if (savedId) await updateWAIncomingReply(savedId, replyText).catch(() => {});
     } catch (e) {
@@ -436,7 +521,7 @@ export async function handleIncomingMessage(msg, origin) {
     } catch (e) {
       console.error('[webhook/wa] Reporte error:', e.message);
       logSystemEvent({ level: 'error', category: 'reportes', source: 'webhook/reporte', message: `Fallo al generar/enviar reporte PDF: ${e.message}` }).catch(() => {});
-      await sendWAText(msg.phone || msg.chatId, `No pude generar el PDF.\nDetalle: ${e.message}`).catch(() => {});
+      await sendBot(msg, `No pude generar el PDF.\nDetalle: ${e.message}`).catch(() => {});
     }
   }
 
@@ -451,7 +536,7 @@ export async function handleIncomingMessage(msg, origin) {
         try { await sendWAPDF(msg.phone || msg.chatId, buffer, filename); docOk = true; }
         catch (e) { console.error(`[webhook/wa] sendWAPDF(pdfData) intento ${i + 1}:`, e.message); }
       }
-      if (!docOk) await sendWAText(msg.phone || msg.chatId, 'No pude enviar el PDF. Pídemelo de nuevo, por favor.');
+      if (!docOk) await sendBot(msg, 'No pude enviar el PDF. Pídemelo de nuevo, por favor.');
     } catch (e) {
       console.error('[webhook/wa] PDF error:', e.message, '— enviando reporte como texto');
       try {
@@ -464,7 +549,7 @@ export async function handleIncomingMessage(msg, origin) {
         ];
         if (p.extra)  lines.push('', p.extra);
         if (p.extra2) lines.push('', p.extra2);
-        await sendWAText(msg.phone || msg.chatId, lines.filter(l => l !== null).join('\n'));
+        await sendBot(msg, lines.filter(l => l !== null).join('\n'));
       } catch (e2) { console.error('[webhook/wa] Fallback texto error:', e2.message); }
     }
   }
@@ -544,10 +629,14 @@ function buildCapabilitiesManual(authorized) {
 // ── Parsear distintos formatos de webhook ─────────────────────────────────────
 export function parseIncoming(body) {
   const evt = body?.event || body?.eventType || '';
+  // "message.any" (WAHA) es el UNICO evento que trae los mensajes que TU mandas a
+  // mano (fromMe). "message" solo trae los entrantes. SEND_MESSAGE = envio por API (bot).
+  const isApiSend = evt === 'SEND_MESSAGE' || evt === 'send.message';
 
   // WAGA normalizado: { event:'message', payload:{ key:{remoteJid,fromMe}, message:{conversation} } }
   // Formato Evolution API reescrito por WAGO events.controller
-  if ((evt === 'message' || evt === 'message.received' || evt === 'MESSAGES_UPSERT') && body?.payload) {
+  const MSG_EVENTS = ['message', 'message.any', 'message.received', 'MESSAGES_UPSERT', 'messages.upsert', 'SEND_MESSAGE', 'send.message'];
+  if (MSG_EVENTS.includes(evt) && body?.payload) {
     const p = body.payload;
 
     // Evolution API via WAGO (rewritten payload): payload.key.remoteJid, payload.message.conversation
@@ -557,7 +646,7 @@ export function parseIncoming(body) {
     // Baileys/Evolution crudo, de un proveedor anterior. Esta rama casi seguro no
     // se activa con el proveedor actual; se deja como fallback defensivo simple.
     if (p?.key?.remoteJid) {
-      const fromMe = !!p.key.fromMe;
+      const fromMe = !!p.key.fromMe || isApiSend;
       const text   = p.message?.conversation
                   || p.message?.extendedTextMessage?.text
                   || p.body || p.text || '';
@@ -570,9 +659,9 @@ export function parseIncoming(body) {
         // Nota: antes se descartaba aqui mismo si fromMe (return null). Ahora se deja
         // pasar con fromMe:true para que el caller pueda detectar que un humano
         // respondio manualmente y pausar el bot para este numero.
-        return { phone: cleanPhone(p.key.remoteJid), body: '', fromMe, msgId: p.key.id || '', timestamp: p.messageTimestamp || 0, isUnsupported: true };
+        return { phone: cleanPhone(p.key.remoteJid), body: '', fromMe, isApiSend, source: p.source || '', msgId: p.key.id || '', timestamp: p.messageTimestamp || 0, isUnsupported: true };
       }
-      return { phone: cleanPhone(p.key.remoteJid), body: String(text), fromMe, msgId: p.key.id || '', timestamp: p.messageTimestamp || 0 };
+      return { phone: cleanPhone(p.key.remoteJid), body: String(text), fromMe, isApiSend, source: p.source || '', msgId: p.key.id || '', timestamp: p.messageTimestamp || 0 };
     }
 
     // WAHA formato original (payload.from, payload.body, payload.media{url,filename,mimetype})
@@ -593,7 +682,9 @@ export function parseIncoming(body) {
     const mediaFileName = p.media?.filename || '';
     // WhatsApp NOWEB usa @lid (Linked ID) en vez del número real.
     // El número telefónico real viene en _data.key.remoteJidAlt.
-    const fromRaw = p.from || '';
+    // En mensajes propios (fromMe) WAHA pone TU numero en `from` y el del cliente
+    // en `to` — antes se pausaba tu propio numero y el cliente seguia con bot.
+    const fromRaw = (p.fromMe ? (p.to || p._data?.key?.remoteJid) : p.from) || p.from || '';
     const realJid = p._data?.key?.remoteJidAlt || '';
     // phone = número real para identificar admins; chatId = @lid para responder
     const phone = cleanPhone(realJid || fromRaw);
@@ -601,12 +692,12 @@ export function parseIncoming(body) {
       // Sticker/reacción/imagen sin caption/etc. — igual que arriba, no se calla si
       // hay algo reconocible del mensaje (tipo, media o payload crudo).
       if (!p.type && !p.media && !p._data?.message) return null;
-      return { phone, chatId: fromRaw || realJid, body: '', fromMe: !!p.fromMe, msgId: p.id || '', timestamp: p.timestamp || 0, isUnsupported: true };
+      return { phone, chatId: fromRaw || realJid, body: '', fromMe: !!p.fromMe, isApiSend, source: p.source || '', msgId: p.id || '', timestamp: p.timestamp || 0, isUnsupported: true };
     }
     return {
       phone,
       chatId: fromRaw || realJid,     // responder al @lid original
-      body: String(isDoc ? docCaption : text), fromMe: !!p.fromMe, msgId: p.id || '', timestamp: p.timestamp || 0,
+      body: String(isDoc ? docCaption : text), fromMe: !!p.fromMe, isApiSend, source: p.source || '', msgId: p.id || '', timestamp: p.timestamp || 0,
       isAudio: !!isAudio, isDocument: !!isDoc, mediaUrl, mediaMime: mime, docCaption, mediaFileName,
     };
   }
