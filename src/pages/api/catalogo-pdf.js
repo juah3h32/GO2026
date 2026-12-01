@@ -6,9 +6,9 @@ export const config = { maxDuration: 90 };
 
 import { existsSync } from 'fs';
 import { getCatalog } from '../../lib/catalog-store.js';
-import { getCatalogMeta } from '../../lib/catalogs.js';
+import { getCatalogMeta, CATALOGS } from '../../lib/catalogs.js';
 import { verifyAdminToken } from '../../lib/verifyAdminToken.ts';
-import { buildHTML, preloadImages } from '../../lib/catalogo-builder.js';
+import { buildHTML, preloadImages, pageSize, normLayout, normLang } from '../../lib/catalogo-builder.js';
 
 // ── Chromium (igual que send-now.js) ──────────────────────────────────────────
 const LOCAL_CHROME = [
@@ -39,14 +39,15 @@ async function getBrowserConfig() {
   throw new Error('Chrome no encontrado. Define CHROME_PATH o instala Google Chrome.');
 }
 
-async function generatePDF(html) {
+async function generatePDF(html, layout = 'v') {
+  const { w: PAGE_W, h: PAGE_H } = pageSize(normLayout(layout));
   const { executablePath, args, headless } = await getBrowserConfig();
   let browser;
   try {
     const puppeteer = (await import('puppeteer-core')).default;
     browser = await puppeteer.launch({ executablePath, args, headless });
     const page = await browser.newPage();
-    await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 2 });
+    await page.setViewport({ width: PAGE_W, height: PAGE_H, deviceScaleFactor: 2 });
     await page.setContent(html, { waitUntil: 'domcontentloaded', timeout: 20_000 });
     // Wait for fonts (needed for CJK/AR) without blocking hard if unavailable
     try { await Promise.race([page.evaluate(() => document.fonts.ready), new Promise(r => setTimeout(r, 6000))]); } catch (_) {}
@@ -60,25 +61,9 @@ async function generatePDF(html) {
         })
       )
     ));
-    await page.evaluate(() => {
-      const PAGE_H = 720, PAD_TOP = 90, PAD_BOTTOM = 40, INNER_W = 1120;
-      const avail = PAGE_H - PAD_TOP - PAD_BOTTOM;
-      document.querySelectorAll('.pg.prod .copy h2').forEach((h) => {
-        const max = h.parentElement.clientWidth;
-        let fs = parseFloat(getComputedStyle(h).fontSize), guard = 0;
-        while (h.scrollWidth > max && fs > 24 && guard++ < 120) { fs -= 2; h.style.fontSize = fs + 'px'; }
-      });
-      document.querySelectorAll('.pg.prod .pg-fit').forEach((fit) => {
-        if (fit.scrollHeight <= avail) return;
-        const s = avail / fit.scrollHeight;
-        const extra = INNER_W / s - INNER_W;
-        fit.style.width = (INNER_W / s) + 'px';
-        fit.style.marginLeft = (-extra / 2) + 'px';
-        fit.style.marginRight = (-extra / 2) + 'px';
-        fit.style.transform = `scale(${s})`;
-      });
-    });
-    const pdf = await page.pdf({ width: '1280px', height: '720px', printBackground: true, margin: { top: 0, right: 0, bottom: 0, left: 0 } });
+    // Ajuste de titulos/bloques (script embebido en el HTML del builder).
+    await page.evaluate(() => (window.__catFit ? window.__catFit() : null));
+    const pdf = await page.pdf({ width: PAGE_W + 'px', height: PAGE_H + 'px', printBackground: true, margin: { top: 0, right: 0, bottom: 0, left: 0 } });
     return Buffer.from(pdf);
   } finally {
     await browser?.close();
@@ -134,15 +119,18 @@ async function generatePDFFromSlides(target) {
 export async function GET({ url }) {
   try {
     const theme = url.searchParams.get('theme') || 'dark';
-    const lang = url.searchParams.get('lang') || 'es';
+    const lang = normLang(url.searchParams.get('lang') || 'es');
     const slug = url.searchParams.get('catalog') || 'digital-stretch-film';
+    if (!CATALOGS.some(c => c.slug === slug)) return new Response(JSON.stringify({ ok: false, error: 'Catalogo no encontrado' }), { status: 404, headers: { 'Content-Type': 'application/json' } });
 
     const meta = getCatalogMeta(slug);
     const rawData = await getCatalog(slug);
     const data = await preloadImages(rawData, meta.imgFolder, meta.coverImgFolder);
-    const html = buildHTML(theme, lang, data, meta.imgFolder, meta.coverImgFolder);
+    const bodyOnly = url.searchParams.get('parts') === 'body';
+    const layout = normLayout(url.searchParams.get('layout'));
+    const html = buildHTML(theme, lang, data, meta.imgFolder, meta.coverImgFolder, { front: !bodyOnly, back: !bodyOnly, layout });
     if (url.searchParams.get('debug') === 'html') return new Response(html, { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
-    const pdf = await generatePDF(html);
+    const pdf = await generatePDF(html, layout);
 
     const cleanTitle = (meta.title || 'Productos').replace(/\s+/g, '-');
     const filename = `Catalogo-${cleanTitle}-Grupo-Ortiz.pdf`;
@@ -171,17 +159,19 @@ export async function POST({ request }) {
 
     const body = await request.json();
     const theme = body.theme || 'dark';
-    const lang = body.lang || 'es';
+    const lang = normLang(body.lang || 'es');
     const slug = body.slug || 'digital-stretch-film';
+    if (!CATALOGS.some(c => c.slug === slug)) return new Response(JSON.stringify({ ok: false, error: 'Catalogo no encontrado' }), { status: 404, headers: { 'Content-Type': 'application/json' } });
     const rawData = body.data || await getCatalog(slug);
 
     const meta = getCatalogMeta(slug);
     const data = await preloadImages(rawData, meta.imgFolder, meta.coverImgFolder);
-    const html = buildHTML(theme, lang, data, meta.imgFolder, meta.coverImgFolder);
+    const layout = normLayout(body.layout);
+    const html = buildHTML(theme, lang, data, meta.imgFolder, meta.coverImgFolder, { layout });
     if ((body.format || 'html') === 'html') {
       return new Response(html, { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
     }
-    const pdf = await generatePDF(html);
+    const pdf = await generatePDF(html, layout);
     return new Response(pdf, { status: 200, headers: { 'Content-Type': 'application/pdf', 'Cache-Control': 'no-store' } });
   } catch (err) {
     console.error('[catalogo-pdf POST]', err);

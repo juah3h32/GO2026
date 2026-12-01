@@ -97,11 +97,11 @@ const dc: any = (translations[currentLang] as any)?.digital_catalog || {};
 const common: any = (translations[currentLang] as any)?.common || {};
 // Diccionario UI de la portada/tabla (fallback garantizado por idioma; i18n puede estar incompleto)
 const UI: any = {
-  es: { downloadPDF: 'Descargar PDF', exploreCatalog: 'Explora nuestro catálogo', catGeneral: 'Catálogo General', distributor: 'Quiero ser distribuidor', scrollHint: 'Deslizar para ver más', products: 'Productos', characteristics: 'CARACTERÍSTICAS', measurement: 'MEDICIÓN', tolerances: 'TOLERANCIAS', unit: 'UNIDAD', testMethod: 'MÉTODO DE PRUEBA', min: 'MÍNIMO', max: 'MÁXIMO', value: 'VALOR', soon: 'PRÓXIMAMENTE', soonNote: 'Este producto estará disponible pronto.', titlePart1: 'CATÁLOGO DE', titlePart2: 'PRODUCTOS', division: 'DIVISIÓN', howBtn: '¿Cómo funciona?', flapLabel: 'DIVISIONES', divisions: 'DIVISIONES', digitalCatalogs: 'CATÁLOGOS DIGITALES', genSup: 'CATÁLOGO GENERAL', genSub: 'GRUPO ORTIZ · TODAS LAS DIVISIONES', genPreparing: 'PREPARANDO', genGenerating: 'GENERANDO PDFS', genMerging: 'UNIENDO PÁGINAS', genDone: 'COMPLETADO', genErrTitle: 'No se pudo generar', genErrMsg: 'Intenta de nuevo en un momento', genRetry: 'Reintentar', genDownloading: 'Generando PDF…', genInProgress: 'DESCARGA EN CURSO', quote: 'Cotizar', selSingular: 'seleccionado', selPlural: 'seleccionados', quoteHello: 'Hola! Me interesa cotizar los siguientes productos de ', quoteAsk: '¿Podrían proporcionarme más información y precios?' },
-  en: { downloadPDF: 'Download PDF', exploreCatalog: 'Explore our catalog', catGeneral: 'General Catalog', distributor: 'Become a distributor', scrollHint: 'Scroll to see more', products: 'Products', characteristics: 'CHARACTERISTICS', measurement: 'MEASUREMENT', tolerances: 'TOLERANCES', unit: 'UNIT', testMethod: 'TEST METHOD', min: 'MINIMUM', max: 'MAXIMUM', value: 'VALUE', soon: 'COMING SOON', soonNote: 'This product will be available soon.', titlePart1: 'CATALOG OF', titlePart2: 'PRODUCTS', division: 'DIVISION', howBtn: 'How it works?', flapLabel: 'DIVISIONS', divisions: 'DIVISIONS', digitalCatalogs: 'DIGITAL CATALOGS', genSup: 'GENERAL CATALOG', genSub: 'GRUPO ORTIZ · ALL DIVISIONS', genPreparing: 'PREPARING', genGenerating: 'GENERATING PDFS', genMerging: 'MERGING PAGES', genDone: 'COMPLETED', genErrTitle: 'Could not generate', genErrMsg: 'Try again in a moment', genRetry: 'Retry', genDownloading: 'Generating PDF…', genInProgress: 'DOWNLOADING', quote: 'Quote', selSingular: 'selected', selPlural: 'selected', quoteHello: 'Hi! I\'m interested in quoting the following products from ', quoteAsk: 'Could you provide more information and pricing?' },
-  pt: { downloadPDF: 'Baixar PDF', exploreCatalog: 'Explore nosso catálogo', catGeneral: 'Catálogo Geral', distributor: 'Quero ser distribuidor', scrollHint: 'Deslize para ver mais', products: 'Produtos', characteristics: 'CARACTERÍSTICAS', measurement: 'MEDIÇÃO', tolerances: 'TOLERÂNCIAS', unit: 'UNIDADE', testMethod: 'MÉTODO DE TESTE', min: 'MÍNIMO', max: 'MÁXIMO', value: 'VALOR', soon: 'EM BREVE', soonNote: 'Este produto estará disponível em breve.', titlePart1: 'CATÁLOGO DE', titlePart2: 'PRODUTOS', division: 'DIVISÃO', howBtn: 'Como funciona?', flapLabel: 'DIVISÕES', divisions: 'DIVISÕES', digitalCatalogs: 'CATÁLOGOS DIGITAIS', genSup: 'CATÁLOGO GERAL', genSub: 'GRUPO ORTIZ · TODAS AS DIVISÕES', genPreparing: 'PREPARANDO', genGenerating: 'GERANDO PDFS', genMerging: 'UNINDO PÁGINAS', genDone: 'CONCLUÍDO', genErrTitle: 'Não foi possível gerar', genErrMsg: 'Tente novamente em instantes', genRetry: 'Tentar novamente', genDownloading: 'Gerando PDF…', genInProgress: 'BAIXANDO', quote: 'Cotar', selSingular: 'selecionado', selPlural: 'selecionados', quoteHello: 'Olá! Tenho interesse em cotar os seguintes produtos de ', quoteAsk: 'Poderiam me fornecer mais informações e preços?' },
-  zh: { downloadPDF: '下载 PDF', exploreCatalog: '探索我们的目录', catGeneral: '综合目录', distributor: '成为分销商', scrollHint: '滚动查看更多', products: '产品', characteristics: '特性', measurement: '测量', tolerances: '公差', unit: '单位', testMethod: '测试方法', min: '最小值', max: '最大值', value: '数值', soon: '即将推出', soonNote: '该产品即将上市。', titlePart1: '产品', titlePart2: '目录', division: '部门', howBtn: '如何使用？', flapLabel: '目录', divisions: '目录', digitalCatalogs: '数字目录', genSup: '综合目录', genSub: 'GRUPO ORTIZ · 所有部门', genPreparing: '准备中', genGenerating: '生成PDF中', genMerging: '合并页面', genDone: '已完成', genErrTitle: '生成失败', genErrMsg: '请稍后重试', genRetry: '重试', genDownloading: '生成PDF…', genInProgress: '下载中', quote: '询价', selSingular: '已选', selPlural: '已选', quoteHello: '您好！我想询价以下产品（', quoteAsk: '请问能提供详细信息和报价吗？' },
-  ar: { downloadPDF: 'تنزيل PDF', exploreCatalog: 'استكشف كتالوجنا', catGeneral: 'الكتالوج العام', distributor: 'كن موزعًا', scrollHint: 'اسحب لرؤية المزيد', products: 'المنتجات', characteristics: 'الخصائص', measurement: 'القياس', tolerances: 'التفاوتات', unit: 'الوحدة', testMethod: 'طريقة الاختبار', min: 'الحد الأدنى', max: 'الحد الأقصى', value: 'القيمة', soon: 'قريباً', soonNote: 'سيتوفر هذا المنتج قريباً.', titlePart1: 'كتالوج', titlePart2: 'المنتجات', division: 'قسم', howBtn: 'كيف يعمل؟', flapLabel: 'الأقسام', divisions: 'الأقسام', digitalCatalogs: 'كتالوجات رقمية', genSup: 'الكتالوج العام', genSub: 'GRUPO ORTIZ · جميع الأقسام', genPreparing: 'جارٍ التحضير', genGenerating: 'توليد PDF', genMerging: 'دمج الصفحات', genDone: 'اكتمل', genErrTitle: 'تعذر الإنشاء', genErrMsg: 'حاول مرة أخرى', genRetry: 'إعادة المحاولة', genDownloading: 'توليد PDF…', genInProgress: 'جارٍ التنزيل', quote: 'طلب عرض سعر', selSingular: 'محدد', selPlural: 'محددة', quoteHello: 'مرحباً! أرغب في الاستفسار عن أسعار المنتجات التالية من ', quoteAsk: 'هل يمكنكم تزويدي بمزيد من المعلومات والأسعار؟' }
+  es: { pdfLayout: 'Formato PDF', layoutV: 'Vertical', layoutH: 'Horizontal', downloadPDF: 'Descargar PDF', exploreCatalog: 'Explora nuestro catálogo', catGeneral: 'Catálogo General', distributor: 'Quiero ser distribuidor', scrollHint: 'Deslizar para ver más', products: 'Productos', characteristics: 'CARACTERÍSTICAS', measurement: 'MEDICIÓN', tolerances: 'TOLERANCIAS', unit: 'UNIDAD', testMethod: 'MÉTODO DE PRUEBA', min: 'MÍNIMO', max: 'MÁXIMO', value: 'VALOR', soon: 'PRÓXIMAMENTE', soonNote: 'Este producto estará disponible pronto.', titlePart1: 'CATÁLOGO DE', titlePart2: 'PRODUCTOS', division: 'DIVISIÓN', howBtn: '¿Cómo funciona?', flapLabel: 'DIVISIONES', divisions: 'DIVISIONES', digitalCatalogs: 'CATÁLOGOS DIGITALES', genSup: 'CATÁLOGO GENERAL', genSub: 'GRUPO ORTIZ · TODAS LAS DIVISIONES', genPreparing: 'PREPARANDO', genGenerating: 'GENERANDO PDFS', genMerging: 'UNIENDO PÁGINAS', genDone: 'COMPLETADO', genErrTitle: 'No se pudo generar', genErrMsg: 'Intenta de nuevo en un momento', genRetry: 'Reintentar', genDownloading: 'Generando PDF…', genInProgress: 'DESCARGA EN CURSO', quote: 'Cotizar', selSingular: 'seleccionado', selPlural: 'seleccionados', quoteHello: 'Hola! Me interesa cotizar los siguientes productos de ', quoteAsk: '¿Podrían proporcionarme más información y precios?' },
+  en: { pdfLayout: 'PDF format', layoutV: 'Portrait', layoutH: 'Landscape', downloadPDF: 'Download PDF', exploreCatalog: 'Explore our catalog', catGeneral: 'General Catalog', distributor: 'Become a distributor', scrollHint: 'Scroll to see more', products: 'Products', characteristics: 'CHARACTERISTICS', measurement: 'MEASUREMENT', tolerances: 'TOLERANCES', unit: 'UNIT', testMethod: 'TEST METHOD', min: 'MINIMUM', max: 'MAXIMUM', value: 'VALUE', soon: 'COMING SOON', soonNote: 'This product will be available soon.', titlePart1: 'CATALOG OF', titlePart2: 'PRODUCTS', division: 'DIVISION', howBtn: 'How it works?', flapLabel: 'DIVISIONS', divisions: 'DIVISIONS', digitalCatalogs: 'DIGITAL CATALOGS', genSup: 'GENERAL CATALOG', genSub: 'GRUPO ORTIZ · ALL DIVISIONS', genPreparing: 'PREPARING', genGenerating: 'GENERATING PDFS', genMerging: 'MERGING PAGES', genDone: 'COMPLETED', genErrTitle: 'Could not generate', genErrMsg: 'Try again in a moment', genRetry: 'Retry', genDownloading: 'Generating PDF…', genInProgress: 'DOWNLOADING', quote: 'Quote', selSingular: 'selected', selPlural: 'selected', quoteHello: 'Hi! I\'m interested in quoting the following products from ', quoteAsk: 'Could you provide more information and pricing?' },
+  pt: { pdfLayout: 'Formato PDF', layoutV: 'Vertical', layoutH: 'Horizontal', downloadPDF: 'Baixar PDF', exploreCatalog: 'Explore nosso catálogo', catGeneral: 'Catálogo Geral', distributor: 'Quero ser distribuidor', scrollHint: 'Deslize para ver mais', products: 'Produtos', characteristics: 'CARACTERÍSTICAS', measurement: 'MEDIÇÃO', tolerances: 'TOLERÂNCIAS', unit: 'UNIDADE', testMethod: 'MÉTODO DE TESTE', min: 'MÍNIMO', max: 'MÁXIMO', value: 'VALOR', soon: 'EM BREVE', soonNote: 'Este produto estará disponível em breve.', titlePart1: 'CATÁLOGO DE', titlePart2: 'PRODUTOS', division: 'DIVISÃO', howBtn: 'Como funciona?', flapLabel: 'DIVISÕES', divisions: 'DIVISÕES', digitalCatalogs: 'CATÁLOGOS DIGITAIS', genSup: 'CATÁLOGO GERAL', genSub: 'GRUPO ORTIZ · TODAS AS DIVISÕES', genPreparing: 'PREPARANDO', genGenerating: 'GERANDO PDFS', genMerging: 'UNINDO PÁGINAS', genDone: 'CONCLUÍDO', genErrTitle: 'Não foi possível gerar', genErrMsg: 'Tente novamente em instantes', genRetry: 'Tentar novamente', genDownloading: 'Gerando PDF…', genInProgress: 'BAIXANDO', quote: 'Cotar', selSingular: 'selecionado', selPlural: 'selecionados', quoteHello: 'Olá! Tenho interesse em cotar os seguintes produtos de ', quoteAsk: 'Poderiam me fornecer mais informações e preços?' },
+  zh: { pdfLayout: 'PDF 格式', layoutV: '竖版', layoutH: '横版', downloadPDF: '下载 PDF', exploreCatalog: '探索我们的目录', catGeneral: '综合目录', distributor: '成为分销商', scrollHint: '滚动查看更多', products: '产品', characteristics: '特性', measurement: '测量', tolerances: '公差', unit: '单位', testMethod: '测试方法', min: '最小值', max: '最大值', value: '数值', soon: '即将推出', soonNote: '该产品即将上市。', titlePart1: '产品', titlePart2: '目录', division: '部门', howBtn: '如何使用？', flapLabel: '目录', divisions: '目录', digitalCatalogs: '数字目录', genSup: '综合目录', genSub: 'GRUPO ORTIZ · 所有部门', genPreparing: '准备中', genGenerating: '生成PDF中', genMerging: '合并页面', genDone: '已完成', genErrTitle: '生成失败', genErrMsg: '请稍后重试', genRetry: '重试', genDownloading: '生成PDF…', genInProgress: '下载中', quote: '询价', selSingular: '已选', selPlural: '已选', quoteHello: '您好！我想询价以下产品（', quoteAsk: '请问能提供详细信息和报价吗？' },
+  ar: { pdfLayout: 'تنسيق PDF', layoutV: 'عمودي', layoutH: 'أفقي', downloadPDF: 'تنزيل PDF', exploreCatalog: 'استكشف كتالوجنا', catGeneral: 'الكتالوج العام', distributor: 'كن موزعًا', scrollHint: 'اسحب لرؤية المزيد', products: 'المنتجات', characteristics: 'الخصائص', measurement: 'القياس', tolerances: 'التفاوتات', unit: 'الوحدة', testMethod: 'طريقة الاختبار', min: 'الحد الأدنى', max: 'الحد الأقصى', value: 'القيمة', soon: 'قريباً', soonNote: 'سيتوفر هذا المنتج قريباً.', titlePart1: 'كتالوج', titlePart2: 'المنتجات', division: 'قسم', howBtn: 'كيف يعمل؟', flapLabel: 'الأقسام', divisions: 'الأقسام', digitalCatalogs: 'كتالوجات رقمية', genSup: 'الكتالوج العام', genSub: 'GRUPO ORTIZ · جميع الأقسام', genPreparing: 'جارٍ التحضير', genGenerating: 'توليد PDF', genMerging: 'دمج الصفحات', genDone: 'اكتمل', genErrTitle: 'تعذر الإنشاء', genErrMsg: 'حاول مرة أخرى', genRetry: 'إعادة المحاولة', genDownloading: 'توليد PDF…', genInProgress: 'جارٍ التنزيل', quote: 'طلب عرض سعر', selSingular: 'محدد', selPlural: 'محددة', quoteHello: 'مرحباً! أرغب في الاستفسار عن أسعار المنتجات التالية من ', quoteAsk: 'هل يمكنكم تزويدي بمزيد من المعلومات والأسعار؟' }
 };
 const ui: any = UI[currentLang] || UI.es;
 
@@ -166,6 +166,12 @@ const ctl = CT_LABELS[currentLang] || CT_LABELS.es;
     <div class="cd-ed-guides" aria-hidden="true"></div>
     <div class="cd-deck" id="cdDeck">
 
+    <!-- Boton distribuidor fijo: visible en todos los slides al hacer scroll -->
+    <a class="cd-btn-hero cd-btn-dist" href={`/${currentLang}/distribuidor`}>
+      <span>{t.distributor || "Quiero ser distribuidor"}</span>
+      <i class="cd-chevs" style="font-size: 1.2em; margin-left: 4px;">&raquo;</i>
+    </a>
+
     <!-- ── HERO / PORTADA DIVISION ──────────────────────────────── -->
     <section class={`cd-slide cd-hero ${manyProds ? "cd-hero-prodrow" : ""}`}>
       <header class="cd-bar cd-bar-sec">
@@ -190,6 +196,16 @@ const ctl = CT_LABELS[currentLang] || CT_LABELS.es;
           <p data-cd-path="intro.p2">{introTr.p2}</p>
         </div>
         <div class="cd-hero-actions reveal" style="--d:.4s">
+          <div class="cd-lay" id="cdLayout" role="radiogroup" aria-label={ui.pdfLayout}>
+            <button type="button" class="cd-lay-b is-on" data-layout="v" role="radio" aria-checked="true" title={ui.layoutV}>
+              <svg width="12" height="16" viewBox="0 0 12 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="1" y="1" width="10" height="14" rx="1.5"/></svg>
+              <span>{ui.layoutV}</span>
+            </button>
+            <button type="button" class="cd-lay-b" data-layout="h" role="radio" aria-checked="false" title={ui.layoutH}>
+              <svg width="16" height="12" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="1" y="1" width="14" height="10" rx="1.5"/></svg>
+              <span>{ui.layoutH}</span>
+            </button>
+          </div>
           <a class="cd-dl" id="cdDownload" href={`/api/catalogo-pdf?lang=${currentLang}&catalog=${slug}`} download>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
             <span class="cd-dl-txt">{t.downloadPDF || "Descargar PDF"}</span>
@@ -198,10 +214,6 @@ const ctl = CT_LABELS[currentLang] || CT_LABELS.es;
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
             <span class="cd-dl-txt">{ui.catGeneral}</span>
           </button>
-          <a class="cd-btn-hero" href={`/${currentLang}/distribuidor`}>
-            <span>{t.distributor || "Quiero ser distribuidor"}</span>
-            <i class="cd-chevs" style="font-size: 1.2em; margin-left: 4px;">&raquo;</i>
-          </a>
         </div>
       </div>
       <div class="cd-hero-prods reveal" style="--d:.34s">
@@ -364,7 +376,7 @@ const ctl = CT_LABELS[currentLang] || CT_LABELS.es;
                 {f.matrix.rows.map((r, i) => (
                   <tr style={`--d:${i * 0.04}s`}>
                     <td class="mt-label">{T(r.label)}</td>
-                    {(r.cells || []).map((cell) => (<td class="mt-cell">{cell}</td>))}
+                    {(r.cells || []).map((cell) => (<td class="mt-cell">{T(cell)}</td>))}
                   </tr>
                 ))}
               </tbody>
@@ -575,6 +587,14 @@ const ctl = CT_LABELS[currentLang] || CT_LABELS.es;
       background: none;
     }
 
+    /* Boton distribuidor: arriba a la derecha del hero */
+    .cd-btn-dist {
+      position: fixed; z-index: 40; top: calc(clamp(78px, 9vh, 104px) + 64px); right: clamp(20px, 6vw, 90px);
+      padding: 11px 22px; font-size: 13px;
+      background: rgba(245,245,247,.82); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    }
+    :global(.dark) .cd-btn-dist { background: rgba(27,27,28,.78); }
+
     /* ── HERO ── */
     .cd-hero {
       position: relative; min-height: 100svh;
@@ -641,6 +661,13 @@ const ctl = CT_LABELS[currentLang] || CT_LABELS.es;
     :global(.dark) .cd-btn-hero:hover { background: rgba(255,255,255,.05); }
 
     .cd-dl[aria-busy="true"] { opacity: .75; pointer-events: none; }
+
+    /* ── Selector formato PDF (vertical / horizontal) ── */
+    .cd-lay { display: inline-flex; padding: 4px; gap: 2px; border: 1px solid var(--line); border-radius: 999px; }
+    .cd-lay-b { display: inline-flex; align-items: center; gap: 7px; padding: 9px 14px; border: 0; border-radius: 999px;
+      background: transparent; color: var(--text); font-size: 13px; font-weight: 600; cursor: pointer; opacity: .65; transition: background .2s, color .2s, opacity .2s; }
+    .cd-lay-b:hover { opacity: 1; }
+    .cd-lay-b.is-on { background: var(--o); color: #fff; opacity: 1; }
     .cd-dl svg { flex: none; }
 
     /* ── Botón Catálogo General ── */
@@ -1515,23 +1542,28 @@ const ctl = CT_LABELS[currentLang] || CT_LABELS.es;
   <script>
     // pdf-lib: fusiona ArrayBuffers de PDFs en uno solo y numera paginas. Expuesto a scripts inline.
     import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
-    window.__pdfMerge = async function(arrayBuffers) {
+    // opts.frontDoc / opts.backDoc: indices (en arrayBuffers) del PDF de portada+institucionales y de la
+    // contraportada; sus paginas no se numeran. Se cuentan las paginas reales de cada uno.
+    window.__pdfMerge = async function(arrayBuffers, opts) {
+      opts = opts || {};
       const merged = await PDFDocument.create();
-      // coverCount: cuantas paginas al inicio NO se numeran (portada general = 1)
-      const coverCount = 1;
-      for (const buf of arrayBuffers) {
+      let coverCount = 0, backCount = 0;
+      for (let bi = 0; bi < arrayBuffers.length; bi++) {
+        const buf = arrayBuffers[bi];
         try {
           const doc = await PDFDocument.load(buf, { ignoreEncryption: true });
           const pages = await merged.copyPages(doc, doc.getPageIndices());
           pages.forEach(p => merged.addPage(p));
+          if (bi === opts.frontDoc) coverCount = pages.length;
+          if (bi === opts.backDoc) backCount = pages.length;
         } catch(e) { console.warn('[pdfMerge] skip:', e.message); }
       }
       // Numerar paginas: empezar despues de la portada general
       try {
         const font = await merged.embedFont(StandardFonts.Helvetica);
         const total = merged.getPageCount();
-        const numberedPages = total - coverCount;
-        for (let i = coverCount; i < total; i++) {
+        const numberedPages = total - coverCount - backCount;
+        for (let i = coverCount; i < total - backCount; i++) {
           const page = merged.getPage(i);
           const { width, height } = page.getSize();
           const pageNum = i - coverCount + 1;
@@ -1758,6 +1790,29 @@ const ctl = CT_LABELS[currentLang] || CT_LABELS.es;
       function onPrev() { show(idx - 1); }
       function onNext() { show(idx + 1); }
 
+      // ── Formato PDF: vertical (v) / horizontal (h), recordado por navegador ──
+      var cdLayout = 'v';
+      try { cdLayout = localStorage.getItem('cdPdfLayout') === 'h' ? 'h' : 'v'; } catch (_) {}
+      var elLay = document.getElementById('cdLayout');
+      function paintLayout() {
+        if (!elLay) return;
+        elLay.querySelectorAll('.cd-lay-b').forEach(function (b) {
+          var on = b.getAttribute('data-layout') === cdLayout;
+          b.classList.toggle('is-on', on); b.setAttribute('aria-checked', on ? 'true' : 'false');
+        });
+      }
+      if (elLay && !elLay.__bound) {
+        elLay.__bound = true;
+        elLay.addEventListener('click', function (e) {
+          var b = e.target.closest('.cd-lay-b'); if (!b) return;
+          cdLayout = b.getAttribute('data-layout') === 'h' ? 'h' : 'v';
+          try { localStorage.setItem('cdPdfLayout', cdLayout); } catch (_) {}
+          paintLayout();
+        });
+      }
+      paintLayout();
+      window.__cdSetLayout = function (l) { cdLayout = l === 'h' ? 'h' : 'v'; paintLayout(); };
+
       // ── Descargar PDF — overlay centro de descarga ──
       var elDl = document.getElementById('cdDownload');
       var dlTxt = elDl ? elDl.querySelector('.cd-dl-txt') : null;
@@ -1775,7 +1830,7 @@ const ctl = CT_LABELS[currentLang] || CT_LABELS.es;
 
 
         var theme = document.documentElement.classList.contains('dark') ? 'dark' : 'light';
-        var url = elDl.getAttribute('href') + '&theme=' + theme + '&t=' + Date.now();
+        var url = elDl.getAttribute('href') + '&theme=' + theme + '&layout=' + cdLayout + '&t=' + Date.now();
 
         var ov = document.getElementById('cdGenOverlay');
         var bar = document.getElementById('cdGenBar');
@@ -1819,7 +1874,7 @@ const ctl = CT_LABELS[currentLang] || CT_LABELS.es;
             var langCode = (window.__cdLang || 'es').toUpperCase();
             a.style.display = 'none';
             a.href = blobUrl;
-            a.download = cleanTitle + '-' + langCode + '-' + theme + '.pdf';
+            a.download = cleanTitle + '-' + langCode + '-' + theme + '-' + (cdLayout === 'h' ? 'horizontal' : 'vertical') + '.pdf';
             document.body.appendChild(a);
             a.click();
             setTimeout(function () {
@@ -1880,7 +1935,7 @@ const ctl = CT_LABELS[currentLang] || CT_LABELS.es;
         try { fetch('/api/analytics', { method:'POST', headers:{'Content-Type':'application/json'},
           body: JSON.stringify({ action:'catalogDownload', slug:'general', lang: lang, type:'general' }) }); } catch(_) {}
 
-        var filename = 'Catalogo-General-Grupo-Ortiz-' + lang.toUpperCase() + '-' + theme + '.pdf';
+        var filename = 'Catalogo-General-Grupo-Ortiz-' + lang.toUpperCase() + '-' + theme + '-' + (cdLayout === 'h' ? 'horizontal' : 'vertical') + '.pdf';
         var cats  = window.__cdCats || [];
         var total = cats.length;
         var done  = 0;
@@ -1901,7 +1956,7 @@ const ctl = CT_LABELS[currentLang] || CT_LABELS.es;
         if (elGenOv) elGenOv.style.display = 'flex';
 
         // Portada general (en paralelo, sin contador de progreso)
-        var coverPromise = fetch('/api/catalogo-general-pdf?lang=' + lang + '&theme=' + theme, { cache: 'no-store' })
+        var coverPromise = fetch('/api/catalogo-general-pdf?lang=' + lang + '&theme=' + theme + '&layout=' + cdLayout, { cache: 'no-store' })
           .then(function(r) { return r.ok ? r.arrayBuffer() : null; })
           .then(function(buf) {
             pillDone('cdGenPillCover');
@@ -1913,7 +1968,7 @@ const ctl = CT_LABELS[currentLang] || CT_LABELS.es;
         // Catálogos individuales en paralelo
         var catPromises = cats.map(function(cat, i) {
           var url = '/api/catalogo-pdf?catalog=' + encodeURIComponent(cat.slug)
-                  + '&lang=' + lang + '&theme=' + theme;
+                  + '&lang=' + lang + '&theme=' + theme + '&layout=' + cdLayout + '&parts=body';
           return fetch(url, { cache: 'no-store' })
             .then(function(r) {
               if (!r.ok) throw new Error('HTTP ' + r.status + ' (' + cat.slug + ')');
@@ -1932,15 +1987,21 @@ const ctl = CT_LABELS[currentLang] || CT_LABELS.es;
             });
         });
 
-        Promise.all([coverPromise, Promise.all(catPromises)])
+        var backPromise = fetch('/api/catalogo-general-pdf?lang=' + lang + '&theme=' + theme + '&layout=' + cdLayout + '&part=back', { cache: 'no-store' })
+          .then(function(r) { return r.ok ? r.arrayBuffer() : null; })
+          .catch(function() { return null; });
+
+        Promise.all([coverPromise, Promise.all(catPromises), backPromise])
           .then(function(results) {
             var coverBuf = results[0];
             var catBufs  = results[1];
             var allBufs  = coverBuf ? [coverBuf].concat(catBufs) : catBufs;
+            var mergeOpts = { frontDoc: coverBuf ? 0 : -1, backDoc: -1 };
+            if (results[2]) { allBufs = allBufs.concat([results[2]]); mergeOpts.backDoc = allBufs.length - 1; }
             if (elGenTxt) elGenTxt.textContent = genI18n.merging;
             if (elGenBar) elGenBar.style.width = '92%';
             if (!window.__pdfMerge) throw new Error('pdf-lib no disponible');
-            return window.__pdfMerge(allBufs);
+            return window.__pdfMerge(allBufs, mergeOpts);
           })
           .then(function(mergedBytes) {
             if (elGenBar)   elGenBar.style.width = '100%';
@@ -2416,7 +2477,7 @@ const ctl = CT_LABELS[currentLang] || CT_LABELS.es;
         var prevOverflow = document.body.style.overflow;
         document.body.style.overflow = 'hidden';
         var hideStyle = document.createElement('style');
-        hideStyle.textContent = '.montfort-header,.cd-scroll-hint,#cdNavBtn{display:none!important;}';
+        hideStyle.textContent = '.montfort-header,.cd-scroll-hint,#cdNavBtn,.cd-btn-dist{display:none!important;}';
         document.head.appendChild(hideStyle);
         if (typeof edBar !== 'undefined' && edBar) edBar.style.visibility = 'hidden';
         function close() {
@@ -2630,6 +2691,60 @@ const ctl = CT_LABELS[currentLang] || CT_LABELS.es;
         bDel.onclick = edDelFicha;
         var bExit = document.createElement('button'); bExit.type = 'button'; bExit.textContent = '✕'; bExit.title = 'Salir del modo edicion'; bExit.style.cssText = 'background:transparent;color:#fff;border:1px solid rgba(255,255,255,.15);width:32px;height:32px;border-radius:8px;cursor:pointer;font-size:13px;';
         bExit.onclick = function () { edToggle(false); };
+        // Posiciones propias del PDF por formato: fichas[i].pdfVisual[v|h] y pdfVisualCover[v|h].
+        // Independientes de la posicion web (visual / visualCover).
+        function edPdfVisual(key, lay, create) {
+          var holder;
+          if (key === 'cover') { if (!editData.pdfVisualCover) { if (!create) return null; editData.pdfVisualCover = {}; } holder = editData.pdfVisualCover; }
+          else {
+            var f = editData.fichas[parseInt(key.slice(1), 10)]; if (!f) return null;
+            if (!f.pdfVisual) { if (!create) return null; f.pdfVisual = {}; } holder = f.pdfVisual;
+          }
+          if (!holder[lay] && create) holder[lay] = { offsetX: 0, offsetY: 0, scale: 1, rotate: 0 };
+          return holder[lay] || null;
+        }
+        function edPdfImgEditor(doc, lay) {
+          if (!doc) return;
+          var st = doc.createElement('style');
+          st.textContent = 'img[data-vis]{cursor:grab;transition:outline-color .15s;outline:2px dashed transparent;outline-offset:2px}img[data-vis]:hover{outline-color:rgba(251,103,11,.8)}img[data-vis].is-drag{cursor:grabbing;outline-color:#fb670b}';
+          doc.head.appendChild(st);
+          function apply(img, v) {
+            img.style.transform = 'translate(' + (v.offsetX || 0) + '%,' + (v.offsetY || 0) + '%) scale(' + (v.scale || 1) + ') rotate(' + (v.rotate || 0) + 'deg)';
+          }
+          function r1(n) { return Math.round(n * 10) / 10; }
+          doc.querySelectorAll('img[data-vis]').forEach(function (img) {
+            var key = img.getAttribute('data-vis');
+            img.addEventListener('dragstart', function (e) { e.preventDefault(); });
+            img.addEventListener('pointerdown', function (e) {
+              e.preventDefault();
+              var v = edPdfVisual(key, lay, true);
+              var sx = e.clientX, sy = e.clientY, ox = v.offsetX || 0, oy = v.offsetY || 0;
+              var w = img.offsetWidth || 1, h = img.offsetHeight || 1;
+              img.classList.add('is-drag');
+              try { img.setPointerCapture(e.pointerId); } catch (_) {}
+              function mv(ev) {
+                v.offsetX = r1(ox + (ev.clientX - sx) / w * 100);
+                v.offsetY = r1(oy + (ev.clientY - sy) / h * 100);
+                apply(img, v);
+              }
+              function up() { img.classList.remove('is-drag'); edCommit(); img.removeEventListener('pointermove', mv); img.removeEventListener('pointerup', up); img.removeEventListener('pointercancel', up); }
+              img.addEventListener('pointermove', mv); img.addEventListener('pointerup', up); img.addEventListener('pointercancel', up);
+            });
+            img.addEventListener('wheel', function (e) {
+              e.preventDefault();
+              var v = edPdfVisual(key, lay, true);
+              if (e.shiftKey) v.rotate = Math.round(((v.rotate || 0) + (e.deltaY > 0 ? 2 : -2)) * 10) / 10;
+              else v.scale = Math.max(0.3, Math.min(4, Math.round((v.scale || 1) * (e.deltaY > 0 ? 0.95 : 1.05) * 100) / 100));
+              apply(img, v);
+              clearTimeout(img.__wt); img.__wt = setTimeout(edCommit, 350);
+            }, { passive: false });
+            img.addEventListener('dblclick', function () {
+              var v = edPdfVisual(key, lay, true);
+              v.offsetX = 0; v.offsetY = 0; v.scale = 1; v.rotate = 0;
+              apply(img, v); edCommit();
+            });
+          });
+        }
         // Vista previa: muestra como se vera en el PDF con los cambios actuales, SIN guardar
         var bPrev = document.createElement('button'); bPrev.type = 'button'; bPrev.textContent = 'Vista previa'; bPrev.title = 'Ver como se vera en el PDF (sin guardar)';
         bPrev.style.cssText = 'background:transparent;color:#60A5FA;border:1px solid rgba(96,165,250,.5);padding:8px 14px;border-radius:8px;cursor:pointer;font-weight:800;font-size:12px;';
@@ -2645,35 +2760,77 @@ const ctl = CT_LABELS[currentLang] || CT_LABELS.es;
           var loading = document.createElement('div'); loading.textContent = 'Generando vista previa...'; loading.style.cssText = 'padding:24px;color:#666;font-family:system-ui;';
           wrap.appendChild(bar); wrap.appendChild(loading);
           var m = edModal(wrap, '96vw');
-          fetch('/api/catalogo-pdf', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ slug: window.__cdSlug || '', lang: cdLang, theme: prevTheme, data: editData, format: 'html' }) })
-            .then(function (r) { return r.ok ? r.text() : r.json().then(function (j) { throw new Error(j.error || 'Error'); }); })
-            .then(function (html) {
-              loading.remove();
-              var bg = prevTheme === 'dark' ? '#0e0e0e' : '#fff';
-              // Host con scroll vertical; el iframe se escala al ancho disponible (paginas PDF = 1280x720)
-              var host = document.createElement('div'); host.style.cssText = 'flex:1;overflow-y:auto;overflow-x:hidden;width:100%;background:' + bg + ';';
-              var inner = document.createElement('div'); inner.style.cssText = 'position:relative;';
-              var frame = document.createElement('iframe'); frame.style.cssText = 'border:none;background:' + bg + ';transform-origin:top left;display:block;';
-              var PAGE_W = 1280, PAGE_H = 720;
-              frame.onload = function () {
-                try {
-                  var doc = frame.contentDocument;
-                  var pages = doc ? doc.querySelectorAll('.pg') : [];
-                  var contentH = pages.length ? pages.length * PAGE_H : ((doc && doc.body && doc.body.scrollHeight) || PAGE_H);
-                  var availW = host.clientWidth || PAGE_W;
-                  var scale = availW / PAGE_W;
-                  frame.style.width = PAGE_W + 'px';
-                  frame.style.height = contentH + 'px';
-                  frame.style.transform = 'scale(' + scale + ')';
-                  inner.style.width = availW + 'px';
-                  inner.style.height = (contentH * scale) + 'px';
-                } catch (e) { frame.style.width = '100%'; }
-              };
-              inner.appendChild(frame); host.appendChild(inner); wrap.appendChild(host);
-              frame.srcdoc = html; // asignar ya en el DOM para medir bien el ancho
-            })
-            .catch(function (e) { loading.textContent = 'Error: ' + e.message; loading.style.color = '#c00'; })
-            .then(function () { bPrev.disabled = false; bPrev.textContent = 'Vista previa'; });
+          // Formato del preview: mismo que el selector de descarga (vertical / horizontal)
+          var prevLayout = 'v';
+          try { prevLayout = localStorage.getItem('cdPdfLayout') === 'h' ? 'h' : 'v'; } catch (_) {}
+          var lbBtns = {};
+          var lb = document.createElement('span'); lb.style.cssText = 'display:inline-flex;gap:4px;margin-left:12px;vertical-align:middle;';
+          [['v', 'Vertical'], ['h', 'Horizontal']].forEach(function (o) {
+            var b = document.createElement('button'); b.type = 'button'; b.textContent = o[1];
+            b.onclick = function () {
+              if (prevLayout === o[0]) return;
+              if (bPrev.disabled) return; // evita carrera mientras carga
+              prevLayout = o[0];
+              try { localStorage.setItem('cdPdfLayout', prevLayout); } catch (_) {}
+              if (window.__cdSetLayout) window.__cdSetLayout(prevLayout);
+              renderPrev();
+            };
+            lbBtns[o[0]] = b; lb.appendChild(b);
+          });
+          bar.appendChild(lb);
+          var hintPdf = document.createElement('div');
+          hintPdf.textContent = 'Imagenes: arrastra para mover · rueda para escalar · Shift+rueda para girar · doble clic para restablecer. Cada formato guarda su propia posicion. Pulsa Guardar en el editor.';
+          hintPdf.style.cssText = 'font-weight:500;font-size:11.5px;color:#666;margin-top:6px;';
+          bar.appendChild(hintPdf);
+          var host = null;
+          function paintLb() {
+            Object.keys(lbBtns).forEach(function (k) {
+              var on = k === prevLayout;
+              lbBtns[k].style.cssText = 'border:1px solid ' + (on ? '#fb670b' : '#ddd') + ';background:' + (on ? '#fb670b' : '#fff') + ';color:' + (on ? '#fff' : '#333') + ';border-radius:999px;padding:4px 12px;font-size:12px;font-weight:700;cursor:pointer;';
+            });
+          }
+          var prevReq = 0;
+          function renderPrev() {
+            var reqId = ++prevReq, reqLayout = prevLayout;
+            paintLb();
+            if (host) { host.remove(); host = null; }
+            loading.textContent = 'Generando vista previa...'; loading.style.color = '#666';
+            if (!loading.parentNode) wrap.appendChild(loading);
+            bPrev.disabled = true; bPrev.textContent = 'Generando...';
+            return fetch('/api/catalogo-pdf', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ slug: window.__cdSlug || '', lang: cdLang, theme: prevTheme, layout: reqLayout, data: editData, format: 'html' }) })
+              .then(function (r) { return r.ok ? r.text() : r.json().then(function (j) { throw new Error(j.error || 'Error'); }); })
+              .then(function (html) {
+                if (reqId !== prevReq) return; // respuesta vieja: ignorar
+                loading.remove();
+                var bg = prevTheme === 'dark' ? '#0e0e0e' : '#e9e9ea';
+                // Host con scroll vertical; el iframe se escala al ancho disponible
+                host = document.createElement('div'); host.style.cssText = 'flex:1;overflow-y:auto;overflow-x:hidden;width:100%;background:' + bg + ';';
+                var inner = document.createElement('div'); inner.style.cssText = 'position:relative;margin:0 auto;';
+                var frame = document.createElement('iframe'); frame.style.cssText = 'border:none;background:' + bg + ';transform-origin:top left;display:block;';
+                var PAGE_W = reqLayout === 'h' ? 1280 : 816, PAGE_H = reqLayout === 'h' ? 720 : 1056;
+                frame.onload = function () {
+                  try {
+                    var doc = frame.contentDocument;
+                    var pages = doc ? doc.querySelectorAll('.pg') : [];
+                    var contentH = pages.length ? pages.length * PAGE_H : ((doc && doc.body && doc.body.scrollHeight) || PAGE_H);
+                    // vertical: maximo 900px de ancho para que se lea como hoja
+                    var availW = Math.min(host.clientWidth || PAGE_W, reqLayout === 'h' ? 99999 : 900);
+                    var scale = availW / PAGE_W;
+                    frame.style.width = PAGE_W + 'px';
+                    frame.style.height = contentH + 'px';
+                    frame.style.transform = 'scale(' + scale + ')';
+                    inner.style.width = availW + 'px';
+                    inner.style.height = (contentH * scale) + 'px';
+                    edPdfImgEditor(doc, reqLayout);
+                  } catch (e) { frame.style.width = '100%'; }
+                };
+                inner.appendChild(frame); host.appendChild(inner); wrap.appendChild(host);
+                frame.srcdoc = html; // asignar ya en el DOM para medir bien el ancho
+              })
+              .catch(function (e) { loading.textContent = 'Error: ' + e.message; loading.style.color = '#c00'; })
+              .then(function () { bPrev.disabled = false; bPrev.textContent = 'Vista previa'; });
+          }
+          renderPrev();
         };
         // Selector de idioma a editar — permite ajustar cada idioma manualmente en tiempo real
         var langBar = document.createElement('div'); langBar.title = 'Idioma a editar'; langBar.style.cssText = 'display:flex;align-items:center;gap:3px;margin-right:6px;background:rgba(255,255,255,.06);border-radius:8px;padding:3px;';

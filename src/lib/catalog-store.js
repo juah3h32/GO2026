@@ -41,6 +41,9 @@ function mergeLangs(dest, src) {
     return src.length > dest.length ? mapped.concat(src.slice(dest.length)) : mapped;
   }
   if (isMultiLang(dest) || isMultiLang(src)) {
+    // Uno es texto simple y el otro objeto por idioma: gana lo guardado (dest).
+    if (!dest || typeof dest !== 'object') return dest;
+    if (!src || typeof src !== 'object') return dest;
     const r = { ...dest };
     for (const l of LANGS) { if (!(l in r) && l in src) r[l] = src[l]; }
     return r;
