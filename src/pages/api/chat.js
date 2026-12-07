@@ -690,6 +690,125 @@ async function fetchOpenAI(apiKey, body, timeoutMs = 25000) {
   }
 }
 
+// ─── Respaldo 1: Anthropic (si OpenAI falla: sin créditos, 429, 5xx, timeout) ─
+async function fetchAnthropic(body, timeoutMs = 20000) {
+  const key = import.meta.env.ANTHROPIC_API_KEY;
+  if (!key) throw new Error('Sin ANTHROPIC_API_KEY');
+  const system = body.messages.filter(m => m.role === 'system').map(m => m.content).join('\n\n');
+  // Anthropic: roles alternados, empezando en user. Se fusionan consecutivos.
+  const msgs = [];
+  for (const m of body.messages) {
+    if (m.role !== 'user' && m.role !== 'assistant') continue;
+    const content = String(m.content || '').trim();
+    if (!content) continue;
+    if (!msgs.length && m.role !== 'user') continue;
+    const prev = msgs[msgs.length - 1];
+    if (prev && prev.role === m.role) prev.content += `\n\n${content}`;
+    else msgs.push({ role: m.role, content });
+  }
+  if (!msgs.length) throw new Error('Sin mensajes de usuario');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({
+        model: 'claude-haiku-5-5',
+        system,
+        messages: msgs,
+        max_tokens: body.max_tokens || 600,
+        temperature: Math.min(body.temperature ?? 0.7, 1),
+      }),
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => res.statusText);
+      throw new Error(`Anthropic HTTP ${res.status}: ${errText.slice(0, 200)}`);
+    }
+    const data = await res.json();
+    const text = (data.content || []).filter(b => b.type === 'text').map(b => b.text).join('').trim();
+    if (!text) throw new Error('Anthropic respuesta vacía');
+    // Misma forma que OpenAI para no tocar el resto del pipeline
+    return { choices: [{ message: { content: text } }] };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// ─── Respaldo 2: sin IA. Flujo guiado determinista — el bot NUNCA se queda mudo.
+// Devuelve texto con las mismas etiquetas [ACCION]/[RECLUTAMIENTO] que el LLM,
+// así extractAcciones() y el guardado de candidato funcionan igual.
+const NA_RE = /^\s*(no|ninguno|ninguna|n\/a|na|-)\s*$/i;
+function respuestaSinIA({ cleanMessages, lastUserMsg, enFlujoReclutamiento, vacantesActivas = [], cvAdjunto, puestoPreseleccionado }) {
+  const t = (lastUserMsg || '').toLowerCase();
+  const asistentes = cleanMessages.filter(m => m.role === 'assistant').map(m => m.content || '');
+  const ultimoBot = asistentes[asistentes.length - 1] || '';
+  const quiereEmpleo = EMPLEO_REGEX.test(lastUserMsg) || /curr[ií]cul|\bcv\b|busco chamba|chamba/i.test(t);
+  // "Flujo guiado" activo = el bot ya hizo alguna pregunta del guion
+  const enGuion = asistentes.some(a => /a qu[eé] puesto te gustar[ií]a aplicar|cu[aá]l es tu nombre completo/i.test(a));
+
+  if (quiereEmpleo || enGuion || puestoPreseleccionado || (enFlujoReclutamiento && /puesto|vacante|nombre completo|correo|whatsapp|cv/i.test(ultimoBot))) {
+    const d = extraerDatosDeHistorial(cleanMessages);
+    if (puestoPreseleccionado) d.puesto = puestoPreseleccionado;
+    // extraerDatosDeHistorial se queda con el PRIMER intento; si fue inválido
+    // (ej. "443 123"), tomar la respuesta válida más reciente tras pedir teléfono.
+    for (let i = cleanMessages.length - 1; i > 0; i--) {
+      const u = cleanMessages[i], b = cleanMessages[i - 1];
+      if (u.role !== 'user' || b.role !== 'assistant') continue;
+      if (!/whatsapp|tel[eé]fono|n[uú]mero|celular/i.test(b.content || '')) continue;
+      const dig = (u.content || '').replace(/\D/g, '');
+      if (dig.length >= 10 && dig.length <= 13) { d.telefono = (u.content.match(/[\d\s\+\-\(\)]{10,}/) || [dig])[0].trim(); break; }
+    }
+    // Un mensaje de intención genérico no es un puesto
+    if (d.puesto && /^(s[ií]|ok|quiero|me interesa|busco)\b|postular|vacante|empleo|trabajo$/i.test(d.puesto) && d.puesto.split(' ').length > 2) d.puesto = '';
+
+    if (!d.puesto) {
+      const lista = vacantesActivas.slice(0, 8).map(v => `• ${v.titulo || v.puesto || v.nombre}`).filter(s => s.length > 2).join('\n');
+      return `¡Qué gusto que quieras trabajar con nosotros! ${lista ? `Estas son nuestras vacantes activas:\n${lista}\n\n` : ''}¿A qué puesto te gustaría aplicar? [ACCION:QUICK_REPLY:puesto]`;
+    }
+    if (!d.nombre)  return `¡Excelente, ${d.puesto}! ¿Cuál es tu nombre completo?`;
+    if (!d.edad)    return '¿Cuántos años tienes?';
+    if (!d.estado)  return '¿En qué estado de la República vives? [ACCION:QUICK_REPLY:estado]';
+    if (!d.colonia) return '¿Y tu colonia o municipio?';
+    if (!d.email) {
+      const yaPidio = /correo|email/i.test(ultimoBot);
+      return yaPidio
+        ? 'Ese correo no es válido, ¿me lo confirmas? (ejemplo: nombre@gmail.com)'
+        : '¿Cuál es tu correo electrónico?';
+    }
+    if (!d.telefono || d.telefono.replace(/\D/g, '').length < 10) {
+      return /whatsapp|tel[eé]fono/i.test(ultimoBot) && d.telefono
+        ? 'Ese número no parece completo, ¿me lo compartes a 10 dígitos?'
+        : '¿Cuál es tu número de WhatsApp para que te contactemos?';
+    }
+    const preguntoCV  = asistentes.some(a => /tienes un cv para adjuntar/i.test(a));
+    const pidioAdjunto = /adjunta tu cv/i.test(ultimoBot);
+    if (!preguntoCV && !cvAdjunto) return '¡Casi listo! ¿Tienes un CV para adjuntar? [ACCION:QUICK_REPLY:cv]';
+    if (preguntoCV && !pidioAdjunto && !cvAdjunto && /^s[ií]|tengo mi cv|adjuntar/i.test(t) && !/^no/i.test(t)) {
+      return '¡Perfecto! Adjunta tu CV con el botón de abajo (PDF, JPG o PNG). [ACCION:SOLICITAR_CV]';
+    }
+    const limpio = (v) => String(v || '').replace(/[|\]\[=]/g, ' ').trim();
+    const tel = d.telefono.replace(/[^\d+]/g, '');
+    return `¡Listo, ${limpio(d.nombre)}! Registré tu solicitud para ${limpio(d.puesto)}. Nuestro equipo de RH te contactará pronto, y en un momento te llega por WhatsApp tu folio de seguimiento. ¡Mucho éxito! `
+      + `[RECLUTAMIENTO:nombre=${limpio(d.nombre)}|puesto=${limpio(d.puesto)}|edad=${limpio(d.edad)}|estado=${limpio(d.estado)}|colonia=${NA_RE.test(d.colonia) ? '' : limpio(d.colonia)}|email=${limpio(d.email)}|telefono=${tel}|comentarios=]`;
+  }
+
+  if (/distribuid|revend|mayoreo|franquicia|socio comercial/i.test(t)) {
+    return '¡Excelente! Como distribuidor de Grupo Ortiz tienes precios directos de fábrica, stock amplio y soporte dedicado. Regístrate en el formulario y te contactamos. [ACCION:DISTRIBUIDOR]';
+  }
+  if (/cotiz|precio|cu[aá]nto cuesta|costo|comprar|pedido|producto|cat[aá]logo|ficha|rafia|cuerda|lona|malla|bolsa|costal|hilo|charola|pl[aá]stico/i.test(t)) {
+    return 'Con gusto te ayudamos con precios y disponibilidad. Un asesor te atiende directo por WhatsApp para darte tu cotización. [ACCION:WHATSAPP]';
+  }
+  if (/^\s*(hola|buen[oa]s|hey|qu[eé] tal|saludos|hi|hello)\b/i.test(t)) {
+    return '¡Hola! Soy BotGO de Grupo Ortiz. Puedo ayudarte a:\n• Postularte a una vacante\n• Cotizar productos\n• Ser distribuidor\n\n¿Qué necesitas?';
+  }
+  if (/gracias|adi[oó]s|bye|hasta luego/i.test(t)) {
+    return '¡Gracias a ti! Aquí estoy cuando me necesites.';
+  }
+  return 'Puedo ayudarte a postularte a una vacante, cotizar productos o registrarte como distribuidor. Escríbeme cuál te interesa, o si prefieres un asesor te atiende por WhatsApp. [ACCION:WHATSAPP]';
+}
+
 // ─── Endpoint principal ───────────────────────────────────────────────────────
 export async function POST({ request }) {
   const apiKey = import.meta.env.OPENAI_API_KEY;
@@ -887,7 +1006,7 @@ export async function POST({ request }) {
       ? "Eres un analista de datos experto. Genera un resumen ejecutivo claro y profesional basado en los datos proporcionados. Sigue las instrucciones del usuario al pie de la letra."
       : buildSystemPrompt('Spanish', puestoPreseleccionado, vacantesActivas, nombreDetectado, langCode, datosHistorialPrevio);
 
-    const dataES = await fetchOpenAI(apiKey, {
+    const llmBody = {
       model: 'gpt-4.1-mini',
       messages: [
         { role: 'system', content: systemPrompt },
@@ -895,9 +1014,25 @@ export async function POST({ request }) {
       ],
       temperature: isAnalysis ? 0.3 : 0.75,
       max_tokens:  isAnalysis ? 800 : 600,
-    });
+    };
 
-    const rawReplyES = dataES.choices?.[0]?.message?.content || (isAnalysis ? "" : '¿En qué más puedo ayudarte?');
+    // Cadena: OpenAI → Anthropic → flujo guiado sin IA. Nunca respuesta muerta.
+    let dataES = null;
+    try {
+      dataES = await fetchOpenAI(apiKey, llmBody);
+    } catch (errOA) {
+      console.error('❌ OpenAI falló, probando Anthropic:', errOA.message);
+      try {
+        dataES = await fetchAnthropic(llmBody);
+      } catch (errAN) {
+        console.error('❌ Anthropic falló, usando flujo sin IA:', errAN.message);
+        if (isAnalysis) throw errAN;
+      }
+    }
+
+    const rawReplyES = dataES
+      ? (dataES.choices?.[0]?.message?.content || (isAnalysis ? "" : '¿En qué más puedo ayudarte?'))
+      : respuestaSinIA({ cleanMessages, lastUserMsg, enFlujoReclutamiento, vacantesActivas, cvAdjunto, puestoPreseleccionado });
     let { cleanText: textoESLimpio, accionWA, accionPDF, accionCV, accionDistribuidor, recruitData, quickReplies } = isAnalysis
       ? { cleanText: rawReplyES, accionWA: false, accionPDF: null, accionCV: false, accionDistribuidor: false, recruitData: null, quickReplies: null }
       : extractAcciones(rawReplyES);
@@ -1136,10 +1271,9 @@ export async function POST({ request }) {
     console.error('❌ chat error:', error.message);
     return new Response(
       JSON.stringify({
-        reply:               'Disculpa, tuve un problema. Puedes contactarnos directo al +52 443-207-2593 por WhatsApp 😊',
-        detail:              error.message,
+        reply:               'Disculpa, tuve un problema. Toca el botón para hablar con un asesor por WhatsApp, o intenta de nuevo en un momento.',
         audio:               null,
-        accionWA:            false,
+        accionWA:            true,
         accionPDF:           null,
         accionCV:            false,
         accionDistribuidor:  false,
