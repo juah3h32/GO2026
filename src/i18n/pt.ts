@@ -319,7 +319,7 @@ export const pt = {
     },
     {
       img: "/images/bolsas/carruselB.webp",
-      division: "BOLSAS",
+      division: "BOLSA",
       descripcion: "Bolsas de polietileno de alta resistência. Versáteis e econômicas, disponíveis em múltiplos tamanhos para embalagem industrial e comercial.",
       slug: "bolsas",
       video: "GO/carrusel/bolsa4.mp4"

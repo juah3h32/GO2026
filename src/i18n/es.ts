@@ -320,7 +320,7 @@ chatbot: {
     },
     {
       img: "/images/bolsas/carruselB.webp",
-      division: "BOLSAS",
+      division: "BOLSA",
       descripcion: "Bolsas de polietileno de alta resistencia. Versátiles y económicas, disponibles en múltiples tamaños para empaque industrial y comercial.",
       slug: "bolsas",
       video: "GO/carrusel/bolsa4.mp4"
@@ -1536,7 +1536,7 @@ footer: {
         { title: "Stretch film",     tag: "División 06", description: "Para que tus tarimas lleguen igual que como salieron de tu bodega y no te las regresen. También hay opción biodegradable.",                       img: "/images/divisiones/film-estirable.webp",    color: "#2c5f8a", slug: "stretch-film",       soon: false, heroLine: "Tus tarimas llegan como salieron de tu bodega." },
         { title: "Esquinero",        tag: "División 07", description: "Tiras de cartón firme para las esquinas de tu tarima. Reparten la presión del amarre para que tus cajas no lleguen dobladas ni aplastadas.", img: "/images/divisiones/esquineros.webp",        color: "#7b3fa0", slug: "esquineros",         soon: false, heroLine: "Tus cajas llegan sin esquinas aplastadas." },
         { title: "Naturizable",      tag: "División 08", description: "Charolas y empaques para comida hechos de plantas. Aguantan la grasa y, cuando los tiras, se deshacen en la tierra como composta.",            img: "/images/divisiones/desechables.webp",       color: "#e05500", slug: "naturizable",        soon: false, heroLine: "Empaque para comida que se vuelve tierra." },
-        { title: "Bolsas",           tag: "División 09", description: "Para semillas, especias o botana en porciones. No se rasgan fácil y se ven limpias en el exhibidor. Hay varias medidas según lo que vendes.",  img: "/images/bolsas/bolsa.webp",                               color: "#c0392b", slug: "bolsas",             soon: false, heroLine: "No se rasgan y lucen limpias en el exhibidor." },
+        { title: "Bolsa",            tag: "División 09", description: "Para semillas, especias o botana en porciones. No se rasgan fácil y se ven limpias en el exhibidor. Hay varias medidas según lo que vendes.",  img: "/images/bolsas/bolsa.webp",                               color: "#c0392b", slug: "bolsas",             soon: false, heroLine: "No se rasgan y lucen limpias en el exhibidor." },
         { title: "Acolchado",        tag: "División 10", description: "Plástico que se tiende sobre la tierra donde siembras. Debajo no crece la hierba, la tierra guarda la humedad y riegas menos. Sin herbicidas y protegido del sol.",                img: "/images/divisiones/acolchado.webp",                       color: "#5d7a8a", slug: "acolchado",          soon: false, heroLine: "Menos hierba y menos riego, sin herbicida." }
       ]
     },
