@@ -1268,6 +1268,148 @@ function SiteMonitorSection({ theme, P }) {
   );
 }
 
+// ── AI STATUS — estado de plataformas IA (credito, key, caida) + que afecta ──
+const AI_ESTADO = {
+  ok:           { color: '#16A34A', label: 'Operando' },
+  sin_credito:  { color: '#DC2626', label: 'Sin credito' },
+  key_invalida: { color: '#DC2626', label: 'Key invalida' },
+  sin_key:      { color: '#DC2626', label: 'Sin configurar' },
+  caida:        { color: '#DC2626', label: 'Caida' },
+  limite:       { color: '#F59E0B', label: 'Limite de uso' },
+  error:        { color: '#F59E0B', label: 'Error' },
+};
+function useAIStatus() {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const load = async (force = false) => {
+    setLoading(true);
+    try {
+      const r = await fetch(`/api/admin/ai-status${force ? '?force=1' : ''}`, { credentials: 'include' });
+      const j = await r.json();
+      if (j.ok) setData(j);
+    } catch {}
+    setLoading(false);
+  };
+  useEffect(() => {
+    load();
+    const id = setInterval(() => load(), 5 * 60 * 1000);
+    return () => clearInterval(id);
+  }, []);
+  return { data, loading, load };
+}
+
+// Barra compacta (arriba del dashboard). Clic → abre el detalle.
+function AIStatusBar({ P, onOpen }) {
+  const { data, loading } = useAIStatus();
+  const plats = data?.plataformas || [];
+  const fallas = plats.filter(p => p.estado !== 'ok');
+  const color = loading && !data ? P.textDim : fallas.length ? (fallas.some(p => AI_ESTADO[p.estado]?.color === '#DC2626') ? '#DC2626' : '#F59E0B') : '#16A34A';
+  return (
+    <button onClick={onOpen} title="Ver estado de plataformas IA"
+      style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', flexShrink: 0,
+        padding: '6px 12px', marginBottom: 6, borderRadius: 8, cursor: 'pointer', textAlign: 'left',
+        background: fallas.length ? `${color}14` : P.surface, border: `1px solid ${fallas.length ? `${color}55` : P.border}` }}>
+      <span style={{ fontSize: 9, fontWeight: 700, color: P.textDim, textTransform: 'uppercase', letterSpacing: '0.10em', whiteSpace: 'nowrap' }}>IA</span>
+      {loading && !data && <span style={{ fontSize: 11, color: P.textDim }}>Revisando…</span>}
+      {plats.map(p => {
+        const e = AI_ESTADO[p.estado] || AI_ESTADO.error;
+        return (
+          <span key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, color: P.text, whiteSpace: 'nowrap' }}>
+            <span style={{ width: 7, height: 7, borderRadius: '50%', background: e.color, boxShadow: `0 0 6px ${e.color}` }}/>
+            <b style={{ fontWeight: 600 }}>{p.nombre}</b>
+            <span style={{ color: p.estado === 'ok' ? P.textDim : e.color, fontWeight: p.estado === 'ok' ? 400 : 700 }}>{e.label}</span>
+          </span>
+        );
+      })}
+      {fallas.length > 0 && (
+        <span style={{ marginLeft: 'auto', fontSize: 10.5, color, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          Afecta {fallas.reduce((n, p) => n + (p.afecta?.length || 0), 0)} funciones · ver detalle
+        </span>
+      )}
+    </button>
+  );
+}
+
+// Detalle completo (Reportes → Monitoreo del sitio)
+function AIStatusSection({ P }) {
+  const { data, loading, load } = useAIStatus();
+  const plats = data?.plataformas || [];
+  const hora = data?.checkedAt ? new Date(data.checkedAt).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' }) : '';
+  return (
+    <div style={{ background: P.surface, border: `1px solid ${P.border}`, borderRadius: 12,
+      padding: '18px 20px', position: 'relative', overflow: 'hidden', marginBottom: 12,
+      boxShadow: '0 2px 16px rgba(0,0,0,0.35)' }}>
+      <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 2.5,
+        background: `linear-gradient(90deg,${P.orange},transparent)`, opacity: 0.6 }}/>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontWeight: 700, fontSize: 13, color: P.text }}>Plataformas de IA</div>
+          <div style={{ fontSize: 10, color: P.textDim, marginTop: 1 }}>
+            Credito, key y disponibilidad · se revisa cada 5 min{hora ? ` · ultima: ${hora}` : ''}
+          </div>
+        </div>
+        <button onClick={() => load(true)} disabled={loading}
+          style={{ padding: '6px 13px', borderRadius: 8, border: `1px solid ${P.border}`, background: 'transparent',
+            color: P.text, fontSize: 11, fontWeight: 600, cursor: loading ? 'not-allowed' : 'pointer' }}>
+          {loading ? 'Revisando…' : 'Revisar ahora'}
+        </button>
+      </div>
+
+      {!data && loading && <div style={{ fontSize: 11, color: P.textDim }}>Revisando plataformas…</div>}
+      {!data && !loading && <div style={{ fontSize: 11, color: '#DC2626' }}>No se pudo consultar el estado.</div>}
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(280px,1fr))', gap: 12 }}>
+        {plats.map(p => {
+          const e = AI_ESTADO[p.estado] || AI_ESTADO.error;
+          const mal = p.estado !== 'ok';
+          return (
+            <div key={p.id} style={{ border: `1px solid ${mal ? `${e.color}66` : P.border}`, borderRadius: 10,
+              padding: '12px 14px', background: mal ? `${e.color}0F` : 'transparent' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span style={{ width: 9, height: 9, borderRadius: '50%', background: e.color, boxShadow: `0 0 8px ${e.color}` }}/>
+                <span style={{ fontWeight: 700, fontSize: 13, color: P.text }}>{p.nombre}</span>
+                <span style={{ fontSize: 10, color: P.textDim }}>{p.modelo}</span>
+                <span style={{ marginLeft: 'auto', fontSize: 10.5, fontWeight: 700, color: e.color }}>{e.label}</span>
+              </div>
+              {/* Barra de estado */}
+              <div style={{ height: 6, borderRadius: 3, background: P.border, margin: '10px 0 6px', overflow: 'hidden' }}>
+                <div style={{ height: '100%', width: p.estado === 'ok' ? '100%' : p.estado === 'limite' || p.estado === 'error' ? '50%' : '8%',
+                  background: e.color, transition: 'width .4s ease' }}/>
+              </div>
+              <div style={{ fontSize: 11, color: mal ? e.color : P.textDim }}>
+                {p.mensaje}{p.estado === 'ok' && p.ms ? ` · ${p.ms} ms` : ''}
+              </div>
+              {(p.estado === 'sin_credito' || p.estado === 'key_invalida') && (
+                <a href={p.billing} target="_blank" rel="noopener noreferrer"
+                  style={{ display: 'inline-block', marginTop: 8, fontSize: 11, fontWeight: 700, color: P.orange }}>
+                  {p.estado === 'sin_credito' ? 'Recargar saldo →' : 'Revisar API key →'}
+                </a>
+              )}
+              <div style={{ fontSize: 10, color: P.textDim, margin: '12px 0 5px', textTransform: 'uppercase', letterSpacing: '0.08em', fontWeight: 600 }}>
+                {mal ? 'Funciones afectadas' : 'Funciones que dependen'}
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                {(p.afecta || []).map(a => (
+                  <div key={a.f} style={{ display: 'flex', gap: 6, fontSize: 11, color: P.text, alignItems: 'baseline' }}>
+                    <span style={{ color: mal ? (a.respaldo ? '#F59E0B' : '#DC2626') : '#16A34A', fontWeight: 700 }}>•</span>
+                    <span>{a.f}</span>
+                    {a.respaldo && <span style={{ color: P.textDim, fontSize: 10 }}>— respaldo: {a.respaldo}</span>}
+                  </div>
+                ))}
+              </div>
+              {mal && (
+                <div style={{ fontSize: 10, color: P.textDim, marginTop: 8 }}>
+                  Rojo = sin servicio · Amarillo = funciona con respaldo
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 // ── MAINTENANCE MODE SECTION — bajar paginas o todo el sitio (ancho completo) ──
 function MaintenanceModeSection({ P }) {
   const [all,   setAll]   = useState(false);
@@ -4275,6 +4417,7 @@ const ALL_TABS=[
         {/* ── OVERVIEW ── */}
         {!loading&&data&&tab==='overview'&&canSee('overview')&&(
           <div style={{display:'flex',flexDirection:'column',flex:isMobile?'none':1,minHeight:0,gap:6}}>
+            {isAdmin && <AIStatusBar P={P} onOpen={()=>{ setTab('reportes'); setRepSub('monitoreo'); }}/>}
             {/* Fila acumulado */}
             <div style={{flexShrink:0}}>
               <div style={{marginBottom:5}}>
@@ -5356,6 +5499,7 @@ const ALL_TABS=[
 
             {/* ── SUB: MONITOREO DEL SITIO ── */}
             {repSub==='monitoreo' && isAdmin && (<>
+              <AIStatusSection P={P}/>
               <SiteMonitorSection theme={theme} P={P}/>
               <MaintenanceModeSection P={P}/>
             </>)}
