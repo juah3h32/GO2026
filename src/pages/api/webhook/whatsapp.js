@@ -36,7 +36,7 @@ import { claimWAIncoming, resetWAReply, updateWAIncomingReply, getWAAuthorizedBy
 import { parseCatalogIntent, validateCatalogChange } from '../../../lib/wa-catalog-parser.js';
 import { applyCatalogChange } from '../../../lib/wa-catalog-sync.js';
 import { handleCatalogCommand } from '../../../lib/wa-catalog-handler.js';
-import { sendWAText, sendWAPDF, generateReportPDF, sendTyping, transcribeAudio, toWhatsAppJid } from '../../../lib/notify.js';
+import { sendWAText, sendWAPDF, generateReportPDF, sendTyping, transcribeAudio, toWhatsAppJid, downloadWAMedia } from '../../../lib/notify.js';
 import { ejecutarComando } from '../../../lib/wa-commands.js';
 import { ejecutarAsistente } from '../../../lib/wa-assistant.js';
 
@@ -362,10 +362,10 @@ export async function handleIncomingMessage(msg, origin) {
       if (msg.mediaBase64) {
         buf = Buffer.from(msg.mediaBase64, 'base64');
       } else {
-        const cvRes = await fetch(msg.mediaUrl);
-        if (cvRes.ok) buf = Buffer.from(await cvRes.arrayBuffer());
+        buf = await downloadWAMedia(msg.mediaUrl, MAX_CV_BYTES);
       }
       if (buf && buf.length > 0 && buf.length <= MAX_CV_BYTES) {
+        console.log(`[webhook/wa] CV guardado en espera (${msg.phone}): ${msg.mediaFileName || 's/n'} ${(buf.length/1024).toFixed(0)} KB`);
         await stageWACv(msg.phone, {
           cvBase64: buf.toString('base64'),
           cvTipo:   msg.mediaMime || 'application/octet-stream',

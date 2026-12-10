@@ -1922,6 +1922,29 @@ export async function stageWACv(phone, { cvBase64, cvNombre, cvTipo }) {
   await setConfig(waCvKey(phone), JSON.stringify({ cvBase64, cvNombre, cvTipo, ts: Date.now() }));
 }
 
+// Web: el CV se sube ANTES o DESPUÉS de que el chat auto-guarde el lead. Si el
+// lead de esa sesión ya existe y no tiene CV, se le pega aquí (así el barrido
+// del cron lo manda CON CV aunque la persona nunca confirme el registro).
+// Devuelve el id del lead actualizado o null.
+export async function attachCvToSessionLead(sessionId, { cvBase64, cvNombre, cvTipo }) {
+  if (!sessionId || !cvBase64) return null;
+  await ensureInit();
+  await ensureRecruitmentTable();
+  const { rows } = await db.execute({
+    sql: `SELECT id FROM recruitment_leads
+          WHERE sessionId = ? AND COALESCE(cv_base64,'') = '' AND ts >= datetime('now','-2 hours')
+          ORDER BY id DESC LIMIT 1`,
+    args: [sessionId],
+  });
+  if (!rows.length) return null;
+  const id = Number(rows[0].id);
+  await db.execute({
+    sql: `UPDATE recruitment_leads SET cv_nombre = ?, cv_base64 = ?, cv_tipo = ? WHERE id = ?`,
+    args: [cvNombre || '', cvBase64, cvTipo || '', id],
+  });
+  return id;
+}
+
 export async function takeWACv(phone) {
   if (!phone) return null;
   const key = waCvKey(phone);

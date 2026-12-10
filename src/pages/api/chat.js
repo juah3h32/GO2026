@@ -1173,6 +1173,18 @@ export async function POST({ request }) {
             if (!recruitData.cvNombre) recruitData.cvNombre = staged.cvNombre || '';
           }
         } catch (e) { console.warn('⚠️ No se pudo recuperar CV de WhatsApp:', e.message); }
+      } else if (sessionId) {
+        // Web: CV que se subió antes de completar los datos (recruitment.js lo
+        // dejó en espera por sesión). Así queda guardado en el lead aunque la
+        // persona nunca confirme, y el barrido del cron lo manda con CV.
+        try {
+          const staged = await takeWACv(`web_${sessionId}`);
+          if (staged?.cvBase64) {
+            cvBase64WA = staged.cvBase64;
+            cvTipoWA   = staged.cvTipo || '';
+            if (!recruitData.cvNombre) recruitData.cvNombre = staged.cvNombre || '';
+          }
+        } catch (e) { console.warn('⚠️ No se pudo recuperar CV web en espera:', e.message); }
       }
 
       // ── GUARDADO AUTOMATICO EN BD + NOTIFICACION ──────────────────────────

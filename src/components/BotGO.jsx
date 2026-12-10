@@ -2078,7 +2078,7 @@ export default function BotGO({ language = 'es' }) {
       try {
         const formData = new FormData();
         formData.append('cv', file);
-        formData.append('sessionId', Date.now().toString());
+        formData.append('sessionId', sessionIdRef.current); // misma sesión que el chat: el servidor liga el CV al candidato
         const res = await fetch('/api/recruitment', { method: 'POST', body: formData });
         if (res.ok) {
           const data = await res.json();

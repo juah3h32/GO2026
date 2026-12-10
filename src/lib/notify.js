@@ -630,6 +630,35 @@ export async function sendTyping(phone, on = true) {
 
 // ── Transcribir nota de voz de WhatsApp (OpenAI Whisper) ─────────────────────
 // Descarga el audio (desde la URL de media de WAHooks, con auth+UA) y lo transcribe.
+// Descarga un archivo multimedia de WhatsApp (CV, foto) con la MISMA auth que
+// el audio: Bearer si la URL es de WAHooks, X-Api-Key si es de WAHA directo.
+// Antes el CV se bajaba SIN auth → 401 → nunca se guardaba → nunca llegaba a
+// Radar. Devuelve Buffer o null (y deja log del motivo).
+export async function downloadWAMedia(mediaUrl, maxBytes = 6 * 1024 * 1024) {
+  if (!mediaUrl) return null;
+  // URL cifrada de WhatsApp (mmg.whatsapp.net / .enc): los bytes vienen
+  // encriptados, no es el PDF. Sin la mediaKey no sirve.
+  if (/mmg\.whatsapp\.net|\.enc(\?|$)/i.test(mediaUrl)) {
+    console.warn('[wa-media] URL cifrada de WhatsApp, no descargable:', mediaUrl.slice(0, 60));
+    return null;
+  }
+  const headers = { 'User-Agent': BROWSER_UA };
+  try {
+    const creds = await resolveWagoCredentials();
+    if (creds?.token && creds?.url && mediaUrl.includes(new URL(creds.url).host)) headers['Authorization'] = `Bearer ${creds.token}`;
+  } catch {}
+  const waha = wahaConfig();
+  try { if (waha && mediaUrl.includes(new URL(waha.url).host)) headers['X-Api-Key'] = waha.apiKey; } catch {}
+  try {
+    const r = await fetch(mediaUrl, { headers });
+    if (!r.ok) { console.error(`[wa-media] descarga HTTP ${r.status}:`, mediaUrl.slice(0, 80)); return null; }
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (!buf.length) { console.error('[wa-media] archivo vacío'); return null; }
+    if (buf.length > maxBytes) { console.warn(`[wa-media] archivo muy grande (${buf.length} B)`); return null; }
+    return buf;
+  } catch (e) { console.error('[wa-media] descarga error:', e.message); return null; }
+}
+
 export async function transcribeAudio(mediaUrl, mimetype = 'audio/ogg') {
   const apiKey = process.env.OPENAI_API_KEY || import.meta.env?.OPENAI_API_KEY;
   if (!apiKey || !mediaUrl) return '';

@@ -23,6 +23,8 @@ import {
   claimRadarSend,
   releaseRadarSend,
   supersedeSessionLeads,
+  attachCvToSessionLead,
+  stageWACv,
   getLeadById,
   setLeadRadarEtapa,
   getVacanteById,
@@ -84,6 +86,8 @@ export async function POST({ request }) {
             cvTipo   = file.type || '';
           }
         }
+
+        console.log(`[recruitment] save multipart: ${nombre || 's/n'} → ${puesto || 's/puesto'} | CV: ${cvBuffer ? `${cvNombre} ${(cvBuffer.length/1024).toFixed(0)} KB ${cvTipo || 's/tipo'}` : (file && typeof file !== 'string' ? `descartado (${file.size} B)` : 'no vino archivo')}`);
 
         if (!nombre && !email && !telefono) {
           return json({ ok: false, error: 'Datos insuficientes.' }, 400);
@@ -187,6 +191,18 @@ export async function POST({ request }) {
       const fileName    = file.name || 'cv_candidato';
 
       console.log(`📄 CV recibido: ${fileName} (${(file.size / 1024).toFixed(1)} KB) session=${sessionId}`);
+
+      // Guardar el CV del lado del servidor por sesión: si el chat ya
+      // auto-guardó el lead se le pega; si no, queda en espera (30 min) para
+      // que chat.js lo tome al guardar. Sin esto, si la persona no confirmaba
+      // el registro, el CV solo vivía en su navegador y Radar nunca lo recibía.
+      if (sessionId) {
+        try {
+          const cv = { cvBase64: base64, cvNombre: fileName, cvTipo: file.type || '' };
+          const pegado = await attachCvToSessionLead(sessionId, cv);
+          if (!pegado) await stageWACv(`web_${sessionId}`, cv);
+        } catch (e) { console.warn('⚠️ guardar CV por sesión:', e.message); }
+      }
 
       return json({ ok: true, cv: { nombre: fileName, tipo: file.type, base64, tamaño: file.size } });
     }

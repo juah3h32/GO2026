@@ -131,7 +131,13 @@ export async function enviarPostulacionAGoRadar({
     cvOmitido = 'rechazado_radar';
     r = await postPostulacion(apiKey, base, null);
   }
-  if (r.ok) { r.sinCv = !cvInfo || cvOmitido === 'rechazado_radar'; r.cvOmitido = cvOmitido; }
+  if (r.ok) {
+    r.sinCv = !cvInfo || cvOmitido === 'rechazado_radar'; r.cvOmitido = cvOmitido;
+    const cvLog = r.sinCv
+      ? `SIN CV${cvOmitido ? ` (${cvOmitido})` : ' (no se recibió archivo)'}`
+      : `CON CV ${cvInfo.mime} ${(cvBuffer.length / 1024).toFixed(0)} KB`;
+    console.log(`[go-radar] Enviado ${r.referencia || 's/ref'}${r.listaEspera ? ' (lista espera)' : ''} — ${cvLog}${r.advertencias?.length ? ` — advertencias: ${JSON.stringify(r.advertencias)}` : ''}`);
+  }
   return r;
 }
 
