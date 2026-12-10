@@ -1074,6 +1074,61 @@ export async function claimRadarSend(id) {
   return Number(res.rowsAffected || 0) === 1;
 }
 
+// Suelta el reclamo cuando el envío a Radar falló por algo transitorio (red,
+// Radar 5xx/429, llave sin configurar) — así el barrido del cron radar-sync lo
+// vuelve a intentar. Antes el reclamo quedaba en 1 para siempre y la persona
+// nunca llegaba a Radar.
+export async function releaseRadarSend(id) {
+  if (!id) return false;
+  await ensureInit();
+  await ensureRecruitmentTable();
+  await db.execute({
+    sql:  `UPDATE recruitment_leads SET radar_claimed = 0 WHERE id = ? AND COALESCE(radar_referencia,'') = ''`,
+    args: [id],
+  });
+  return true;
+}
+
+// Al confirmar un registro web, el chat pudo haber auto-guardado antes otro
+// lead de la MISMA sesión con un puesto escrito distinto (no cuenta como
+// duplicado). Ese borrador se marca como ya reclamado para que el barrido
+// del cron no lo mande a Radar también (dos folios para la misma persona).
+export async function supersedeSessionLeads(sessionId, keepId) {
+  if (!sessionId || !keepId || String(sessionId).startsWith('wa_')) return false;
+  await ensureInit();
+  await ensureRecruitmentTable();
+  try { await db.execute(`ALTER TABLE recruitment_leads ADD COLUMN radar_claimed INTEGER NOT NULL DEFAULT 0`); } catch {}
+  await db.execute({
+    sql:  `UPDATE recruitment_leads SET radar_claimed = 1
+           WHERE sessionId = ? AND id != ? AND COALESCE(radar_claimed,0) = 0 AND COALESCE(radar_referencia,'') = ''`,
+    args: [sessionId, keepId],
+  });
+  return true;
+}
+
+// Candidatos del bot/formulario (traen sessionId) que todavía no se mandaron a
+// Radar: web que nunca confirmó el registro, o envíos que fallaron y se
+// soltaron. Solo una ventana reciente (minMin..maxHoras) — nunca barre el
+// histórico. Altas manuales del panel y espejos de Radar no traen sessionId,
+// así que quedan fuera (esas van por la API v1).
+export async function getPendingRadarLeads({ minMinutos = 45, maxHoras = 48, limite = 10 } = {}) {
+  await ensureInit();
+  await ensureRecruitmentTable();
+  try { await db.execute(`ALTER TABLE recruitment_leads ADD COLUMN radar_claimed INTEGER NOT NULL DEFAULT 0`); } catch {}
+  const { rows } = await db.execute({
+    sql: `SELECT id, nombre, email, telefono, puesto, edad, estado_rep, colonia, cv_nombre, cv_base64, cv_tipo
+          FROM recruitment_leads
+          WHERE COALESCE(radar_claimed,0) = 0
+            AND COALESCE(radar_referencia,'') = ''
+            AND COALESCE(sessionId,'') != ''
+            AND ts <= datetime('now', ?)
+            AND ts >= datetime('now', ?)
+          ORDER BY id ASC LIMIT ?`,
+    args: [`-${Number(minMinutos)} minutes`, `-${Number(maxHoras)} hours`, Number(limite)],
+  });
+  return rows.map(r => ({ ...r, id: Number(r.id) }));
+}
+
 // Solo actualiza lo que el sitio sabe de la etapa de Radar (sin tocar el
 // status local ni volver a loguear el changelog) — Flujo C/D, tras confirmar
 // con Radar cuál es la etapa real.

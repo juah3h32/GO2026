@@ -2,9 +2,9 @@
 // ─── FIX: Salto inteligente de puesto al nombre si ya viene preseleccionado ───
 import * as googleTTS from 'google-tts-api';
 import { Buffer } from 'node:buffer';
-import { logInteraction, saveRecruitmentLead, readVacantes, markNotificadosVacante, checkDuplicateByPhone, checkDuplicateByEmail, getCandidatosByPhone, saveRadarReferencia, claimRadarSend, takeWACv } from '../../lib/analytics-db.js';
+import { logInteraction, saveRecruitmentLead, readVacantes, markNotificadosVacante, checkDuplicateByPhone, checkDuplicateByEmail, getCandidatosByPhone, saveRadarReferencia, claimRadarSend, releaseRadarSend, getCandidateCV, takeWACv } from '../../lib/analytics-db.js';
 import { notifyNewVacante, notifyEsperaVacante, notifyEnglishLead, notifyCandidateRadarSeguimiento } from '../../lib/notify.js';
-import { esVacanteGoRadar, enviarPostulacionAGoRadar } from '../../lib/go-radar.js';
+import { esVacanteGoRadar, enviarPostulacionAGoRadar, esFalloTransitorio } from '../../lib/go-radar.js';
 import { formatTitulo } from '../../lib/format-titulo.js';
 
 export const prerender = false;
@@ -1213,29 +1213,42 @@ export async function POST({ request }) {
         }
 
         // ── Espejo GO Radar — el bot también manda por la "API del bot" ──────
-        // (antes solo lo hacía el formulario explícito de recruitment.js; el
-        // chat nunca llegaba a Radar, así que nadie que aplicara por el bot
-        // recibía folio/clave/link por WhatsApp). No reenviar si ya se le
-        // había mandado folio antes (mismo candidato duplicado).
-        if (!saved?.duplicate || !saved?.existingRadarReferencia) {
-          const radarVacanteId = (vacanteMatch && esVacanteGoRadar(vacanteMatch) && vacanteMatch.radar_id) ? vacanteMatch.radar_id : undefined;
-          claimRadarSend(candidatoId).then(claimed => {
-            if (!claimed) return;
-            enviarPostulacionAGoRadar({
-              vacanteId: radarVacanteId, nombre: recruitData.nombre, edad: recruitData.edad,
-              estado: recruitData.estado, colonia: recruitData.colonia, telefono: recruitData.telefono,
-              correo: recruitData.email, puesto: recruitData.puesto,
-              cvBuffer: cvBase64WA ? Buffer.from(cvBase64WA, 'base64') : undefined,
-              cvNombre: recruitData.cvNombre || undefined,
-              cvTipo:   cvTipoWA || undefined,
-              solicitudId: `go2026-chat-${candidatoId}-${vacanteMatch?.id || 'sv'}`,
-            }).then(radar => {
-              if (radar?.ok && radar.referencia) {
-                saveRadarReferencia(candidatoId, radar.referencia).catch(e => console.warn('saveRadarReferencia (chat):', e.message));
-                notifyCandidateRadarSeguimiento({ nombre: recruitData.nombre, puesto: recruitData.puesto, telefono: recruitData.telefono, radar }).catch(e => console.warn('notify candidato radar (chat):', e.message));
+        // SOLO WhatsApp. En la web el CV se sube aparte y llega hasta que el
+        // candidato confirma (recruitment.js, action:save, multipart) — aquí
+        // solo llega el NOMBRE del archivo. Antes este bloque reclamaba y
+        // mandaba a Radar SIN CV, y al confirmar recruitment.js ya no podía
+        // mandar (claim tomado / folio ya puesto): ningún CV web llegaba a
+        // Radar. Web sin confirmar → lo manda el barrido del cron radar-sync.
+        // Se espera (await): en Vercel una promesa suelta tras responder se
+        // congela y el envío se perdía con el claim ya tomado.
+        const esWA = !!(sessionId && sessionId.startsWith('wa_'));
+        if (esWA && candidatoId && (!saved?.duplicate || !saved?.existingRadarReferencia)) {
+          try {
+            const radarVacanteId = (vacanteMatch && esVacanteGoRadar(vacanteMatch) && vacanteMatch.radar_id) ? vacanteMatch.radar_id : undefined;
+            if (await claimRadarSend(candidatoId)) {
+              // Si es duplicado, el CV pudo llegar en un turno anterior: usar el de la BD.
+              let cvB64 = cvBase64WA, cvTipo = cvTipoWA, cvNombre = recruitData.cvNombre || '';
+              if (!cvB64 && saved?.duplicate) {
+                const cv = await getCandidateCV(candidatoId).catch(() => null);
+                if (cv?.cv_base64) { cvB64 = cv.cv_base64; cvTipo = cv.cv_tipo || ''; cvNombre = cv.cv_nombre || cvNombre; }
               }
-            }).catch(e => console.warn('⚠️ enviar a Radar (chat):', e.message));
-          }).catch(e => console.warn('⚠️ claim radar (chat):', e.message));
+              const radar = await enviarPostulacionAGoRadar({
+                vacanteId: radarVacanteId, nombre: recruitData.nombre, edad: recruitData.edad,
+                estado: recruitData.estado, colonia: recruitData.colonia, telefono: recruitData.telefono,
+                correo: recruitData.email, puesto: recruitData.puesto,
+                cvBuffer: cvB64 ? Buffer.from(cvB64, 'base64') : undefined,
+                cvNombre: cvNombre || undefined,
+                cvTipo:   cvTipo || undefined,
+                solicitudId: `go2026-chat-${candidatoId}-${vacanteMatch?.id || 'sv'}`,
+              });
+              if (radar?.ok && radar.referencia) {
+                await saveRadarReferencia(candidatoId, radar.referencia).catch(e => console.warn('saveRadarReferencia (chat):', e.message));
+                notifyCandidateRadarSeguimiento({ nombre: recruitData.nombre, puesto: recruitData.puesto, telefono: recruitData.telefono, radar }).catch(e => console.warn('notify candidato radar (chat):', e.message));
+              } else if (esFalloTransitorio(radar)) {
+                await releaseRadarSend(candidatoId).catch(() => {});
+              }
+            }
+          } catch (e) { console.warn('⚠️ enviar a Radar (chat):', e.message); }
         }
       } catch (e) {
         console.error('❌ guardar candidato (chat):', e.message);

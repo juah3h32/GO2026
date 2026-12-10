@@ -25,7 +25,10 @@ import {
   getRadarSyncState, setRadarSyncState,
   getVacanteByRadarId, getVacanteById, saveVacante, updateVacante, readVacantes,
   getLeadByRadarFolio, getLeadById, saveRecruitmentLead, updateRecruitmentLead, updateRecruitmentStatus, saveRadarReferencia,
+  getPendingRadarLeads, claimRadarSend, releaseRadarSend,
 } from '../../../lib/analytics-db.js';
+import { enviarPostulacionAGoRadar, esVacanteGoRadar, matchVacante, esFalloTransitorio } from '../../../lib/go-radar.js';
+import { notifyCandidateRadarSeguimiento } from '../../../lib/notify.js';
 
 const norm = (s) => (s || '').trim().toLowerCase();
 
@@ -167,6 +170,46 @@ export async function runRadarSync({ limite = 100, maxPaginas = 10 } = {}) {
   return { ok: true, aplicados: totalAplicados, paginas: paginas + 1, cursor };
 }
 
+// Barrido de postulaciones que nunca llegaron a Radar (API del bot): web que
+// no confirmó el registro, o envíos que fallaron por algo transitorio y
+// soltaron su reclamo. Usa el CV guardado en la BD. Máx 10 por corrida.
+export async function runRadarPendientes({ limite = 10 } = {}) {
+  const pendientes = await getPendingRadarLeads({ limite });
+  if (!pendientes.length) return { enviados: 0, fallidos: 0, revisados: 0 };
+  const vacantesActivas = (await readVacantes(true).catch(() => [])) || [];
+  let enviados = 0, fallidos = 0;
+  for (const lead of pendientes) {
+    if (!(await claimRadarSend(lead.id))) continue;
+    try {
+      const vacanteMatch = matchVacante(lead.puesto, vacantesActivas);
+      const radarVacanteId = (vacanteMatch && esVacanteGoRadar(vacanteMatch) && vacanteMatch.radar_id) ? vacanteMatch.radar_id : undefined;
+      const radar = await enviarPostulacionAGoRadar({
+        vacanteId: radarVacanteId, nombre: lead.nombre, puesto: lead.puesto,
+        edad: lead.edad, estado: lead.estado_rep, colonia: lead.colonia,
+        telefono: lead.telefono, correo: lead.email,
+        cvBuffer: lead.cv_base64 ? Buffer.from(lead.cv_base64, 'base64') : undefined,
+        cvNombre: lead.cv_nombre || undefined, cvTipo: lead.cv_tipo || undefined,
+        solicitudId: `go2026-${lead.id}-${vacanteMatch?.id || 'sv'}`,
+      });
+      if (radar?.ok && radar.referencia) {
+        await saveRadarReferencia(lead.id, radar.referencia);
+        notifyCandidateRadarSeguimiento({ nombre: lead.nombre, puesto: lead.puesto, telefono: lead.telefono, radar }).catch(() => {});
+        enviados++;
+      } else {
+        fallidos++;
+        if (esFalloTransitorio(radar)) await releaseRadarSend(lead.id).catch(() => {});
+        // Llave sin configurar: no tiene caso seguir con el resto.
+        if (radar?.codigo === 'sin_configurar') break;
+      }
+    } catch (e) {
+      fallidos++;
+      await releaseRadarSend(lead.id).catch(() => {});
+      console.warn(`[radar-sync] pendiente #${lead.id} falló:`, e.message);
+    }
+  }
+  return { enviados, fallidos, revisados: pendientes.length };
+}
+
 async function run(request, url) {
   const secret = process.env.CRON_SECRET_EXTERNAL || import.meta.env?.CRON_SECRET_EXTERNAL || '';
   const qp     = url.searchParams.get('secret') || '';
@@ -174,7 +217,9 @@ async function run(request, url) {
   const authed = (secret && (qp === secret || hdr === secret)) || !!(await verifyAdminToken(request).catch(() => null));
   if (!authed) return json({ ok: false, error: 'No autorizado' }, 401);
 
-  const out = await runRadarSync();
+  // Independientes: si el espejo v1 falla, los pendientes igual se mandan.
+  const out = await runRadarSync().catch(e => ({ ok: false, error: e.message }));
+  out.pendientes = await runRadarPendientes().catch(e => ({ error: e.message }));
   return json(out, out.ok ? 200 : 500);
 }
 

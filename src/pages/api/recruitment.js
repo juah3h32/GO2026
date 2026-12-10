@@ -21,39 +21,14 @@ import {
   setConfig,
   saveRadarReferencia,
   claimRadarSend,
+  releaseRadarSend,
+  supersedeSessionLeads,
   getLeadById,
   setLeadRadarEtapa,
   getVacanteById,
 } from '../../lib/analytics-db.js';
-import { esVacanteGoRadar, enviarPostulacionAGoRadar } from '../../lib/go-radar.js';
+import { esVacanteGoRadar, enviarPostulacionAGoRadar, matchVacante, esFalloTransitorio } from '../../lib/go-radar.js';
 import { radarUpsertPostulante, radarSetEtapa, radarDeletePostulante, SITE_STATUS_TO_RADAR_ETAPA } from '../../lib/go-radar-v1.js';
-
-// Busca, entre las vacantes activas, la que corresponde al "puesto" escrito/elegido
-// por el candidato — para heredar su dueño (rh_user_id) al guardar el lead.
-// Prioriza el match EXACTO y, si no hay, el título más largo/específico que
-// contenga al puesto — un simple .find() con "includes" en cualquier orden
-// podía agarrar una vacante corta ("Operador") en vez de la correcta y más
-// específica ("Operador de Producción"), asignando el candidato al RH
-// equivocado (o a nadie) según el orden en que vinieran las vacantes.
-function matchVacante(puesto, vacantesActivas) {
-  if (!puesto || !vacantesActivas?.length) return null;
-  const norm = s => (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-  const pLow = norm(puesto);
-  if (!pLow) return null;
-
-  const exacto = vacantesActivas.find(v => norm(v.titulo) === pLow);
-  if (exacto) return exacto;
-
-  let mejor = null, mejorLen = -1;
-  for (const v of vacantesActivas) {
-    const vLow = norm(v.titulo);
-    if (!vLow) continue;
-    if (vLow.includes(pLow) || pLow.includes(vLow)) {
-      if (vLow.length > mejorLen) { mejor = v; mejorLen = vLow.length; }
-    }
-  }
-  return mejor;
-}
 
 // Auto-suscribe al candidato a novedades/promociones con los datos que ya dio
 // en la conversación — evita pedirle de nuevo su correo con la subscribe-card.
@@ -169,6 +144,7 @@ export async function POST({ request }) {
         // espera en vez de rechazarla.
         const radarVacanteId = (vacanteMatch && esVacanteGoRadar(vacanteMatch) && vacanteMatch.radar_id) ? vacanteMatch.radar_id : undefined;
         let radar = null;
+        await supersedeSessionLeads(sessionId, candidatoId).catch(() => {});
         if (await claimRadarSend(candidatoId)) {
           radar = await enviarPostulacionAGoRadar({
             vacanteId: radarVacanteId, nombre, edad, estado, colonia, telefono, correo: email, puesto,
@@ -176,8 +152,10 @@ export async function POST({ request }) {
             solicitudId: `go2026-${candidatoId}-${vacanteMatch?.id || 'sv'}`,
           });
           if (radar?.ok && radar.referencia) {
-            saveRadarReferencia(candidatoId, radar.referencia).catch(e => console.warn('saveRadarReferencia:', e.message));
+            await saveRadarReferencia(candidatoId, radar.referencia).catch(e => console.warn('saveRadarReferencia:', e.message));
             notifyCandidateRadarSeguimiento({ nombre, puesto, telefono, radar }).catch(e => console.warn('notify candidato radar:', e.message));
+          } else if (esFalloTransitorio(radar)) {
+            await releaseRadarSend(candidatoId).catch(() => {});
           }
         }
 
@@ -192,15 +170,11 @@ export async function POST({ request }) {
         return json({ ok: false, error: 'No se recibió archivo' }, 400);
       }
 
-      const allowedTypes = [
-        'application/pdf',
-        'application/msword',
-        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-        'image/jpeg',
-        'image/png',
-      ];
-      if (!allowedTypes.includes(file.type)) {
-        return json({ ok: false, error: 'Tipo de archivo no permitido. Usa PDF, DOC, DOCX, JPG o PNG.' }, 400);
+      // Solo PDF/JPG/PNG — lo que acepta GO Radar.
+      const allowedTypes = ['application/pdf', 'image/jpeg', 'image/jpg', 'image/png'];
+      const extOk = /\.(pdf|jpe?g|png)$/i.test(file.name || '');
+      if (!(allowedTypes.includes(file.type) || (!file.type && extOk))) {
+        return json({ ok: false, error: 'Tipo de archivo no permitido. Usa PDF, JPG o PNG.' }, 400);
       }
 
       const MAX_SIZE = 5 * 1024 * 1024;
@@ -348,6 +322,7 @@ export async function POST({ request }) {
       const cvBuffer = cvBase64 ? Buffer.from(cvBase64, 'base64') : null;
       const radarVacanteId = (vacanteMatch && esVacanteGoRadar(vacanteMatch) && vacanteMatch.radar_id) ? vacanteMatch.radar_id : undefined;
       let radar = null;
+      await supersedeSessionLeads(sessionId, candidatoId).catch(() => {});
       if (await claimRadarSend(candidatoId)) {
         radar = await enviarPostulacionAGoRadar({
           vacanteId: radarVacanteId, nombre, edad, estado, colonia, telefono, correo: email, puesto,
@@ -355,8 +330,10 @@ export async function POST({ request }) {
           solicitudId: `go2026-${candidatoId}-${vacanteMatch?.id || 'sv'}`,
         });
         if (radar?.ok && radar.referencia) {
-          saveRadarReferencia(candidatoId, radar.referencia).catch(e => console.warn('saveRadarReferencia:', e.message));
+          await saveRadarReferencia(candidatoId, radar.referencia).catch(e => console.warn('saveRadarReferencia:', e.message));
           notifyCandidateRadarSeguimiento({ nombre, puesto, telefono, radar }).catch(e => console.warn('notify candidato radar:', e.message));
+        } else if (esFalloTransitorio(radar)) {
+          await releaseRadarSend(candidatoId).catch(() => {});
         }
       }
 

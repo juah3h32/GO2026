@@ -601,7 +601,7 @@ const CVUploadButton = ({ onFileSelect, cvSubido, uploading, t }) => {
       <input
         ref={inputRef}
         type="file"
-        accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
+        accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
         onChange={handleChange}
         style={{ display: 'none' }}
       />
@@ -2039,15 +2039,14 @@ export default function BotGO({ language = 'es' }) {
 
   const handleCVFileSelect = async (file) => {
     if (!file) return;
-    const allowedTypes = [
-      'application/pdf', 'application/msword',
-      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      'image/jpeg', 'image/png',
-    ];
+    // Solo PDF/JPG/PNG: es lo único que acepta GO Radar (un DOC/DOCX nunca
+    // llegaba a Radar). Algunos Android mandan file.type vacío → por extensión.
+    const allowedTypes = ['application/pdf', 'image/jpeg', 'image/jpg', 'image/png'];
+    const extOk = /\.(pdf|jpe?g|png)$/i.test(file.name || '');
     const MAX_CV_BYTES = 3 * 1024 * 1024; // 3 MB — límite que permite lectura IA
     const MB = (n) => (n / (1024 * 1024)).toFixed(1);
 
-    if (!allowedTypes.includes(file.type)) {
+    if (!(allowedTypes.includes(file.type) || (!file.type && extOk))) {
       setViewMode('chat');
       setTimeout(() => setMessages(prev => [...prev, {
         role: 'assistant',
