@@ -62,3 +62,17 @@
 - Traducciones DB: respaldo en Backups/GO2026/catalogos_db_2026-12-01; subidas 91 correcciones seguras (rafia yute->raffia, CORELESS, pt, ar parentesis, TRAY 855, Menudeo). Pendiente post-deploy: parche completo en Backups/GO2026/catalogos_db_post_deploy (texto simple -> objeto por idioma; flexible, arpilla colores, unidades). Codigo: web traduce celdas matrix; mergeLangs tolera texto/objeto. Vertical: recorte automatico de margen de imagenes (object-view-box) y auto-crecer fichas.
 - Fix: tablas que no caben en la columna de texto pasan a ancho completo (Acolchado, Bolsas 15x25/60x90); sin encimarse con imagen.
 - Fix: tabla encimada con imagen tras agrandar (Saco con liner); fit revisa ancho de tabla vs columna; si sobra espacio tabla pasa a ancho completo; Cuerda Negra Colorida ya no se corta. Verificado 10 catalogos x es/ar/zh x v/h sin solapes.
+
+## 07/12/2026
+- Que hice: BotGO caido ("tuve un problema"). Causa: OpenAI sin creditos (429); Anthropic tambien sin saldo. chat.js: cadena OpenAI -> Anthropic -> flujo guiado sin IA (vacante completa con validacion correo/tel + CV, cotizar->WA, distribuidor, menu). Quitado `detail` (filtraba error interno).
+- Evidencia: commit a39db0e, push master; prod responde flujo guiado con vacantes activas.
+- Pendiente: recargar creditos OpenAI/Anthropic; confirmar ANTHROPIC_API_KEY en Vercel; revisar wa-assistant.js (bot WhatsApp, mismo OpenAI).
+- Semaforo: amarillo (sin creditos IA)
+- Ajuste: panel admin con estado de plataformas IA (OpenAI/Anthropic: ok, sin credito, key invalida, caida, limite) + funciones afectadas. Barra en Inicio + detalle en Reportes > Monitoreo. Endpoint /api/admin/ai-status (1 token, cache 5 min). Commit 5d4af90, en prod.
+
+## 10/12/2026
+- Que hice: CVs no llegaban a GO Radar. Causa: chat.js auto-guardaba y mandaba a Radar SIN CV (web solo manda nombre del archivo) y tomaba el claim; al confirmar, recruitment.js ya no podia enviar. Fix: web envia solo al confirmar (con CV); WA con await; tipo CV por bytes (PDF/PNG/JPG); reintento sin CV si Radar rechaza archivo; fallo transitorio libera claim; cron radar-sync barre pendientes 48h; sin doble folio si cambia puesto; subida solo PDF/JPG/PNG.
+- Evidencia: commit 3f117c3, push master; build OK; test unitario go-radar (deteccion, reintento) OK.
+- Pendiente: probar postulacion real web con CV en prod; CVs anteriores ya en Radar sin archivo no se recuperan (falta endpoint Radar para adjuntar CV a folio existente); WA: CV mandado DESPUES del registro no se adjunta.
+- Semaforo: amarillo (validar en prod)
+- Seguimiento: PDF seguia sin llegar. Causas extra: WA descargaba CV sin auth (401); web subia CV con sessionId falso y CV solo vivia en navegador. Fix: downloadWAMedia con auth, CV guardado por sesion en servidor, logs CON CV/SIN CV. Commit 318251b, push master, build OK.
