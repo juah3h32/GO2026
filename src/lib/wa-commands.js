@@ -59,20 +59,65 @@ function resumenPeriodo(daily, prefix) {
   return { ...sum, dias: dias.length };
 }
 
+// ── Petición de candidatos por vacante (sin IA) ──────────────────────────────
+// "manda los cv de ayudante general de la semana" / "pdf candidatos almacenista mes"
+// "lista de candidatos de operador" → { cmd, puesto, periodo, mes, anio, nombre }
+function parsePeticionCandidatos(t) {
+  const esCV   = /\b(cv|cvs|curriculum|curriculums|curricula|curriculos?)\b/.test(t);
+  const esPDF  = /\bpdf\b/.test(t) && /candidat|postulant/.test(t);
+  const esLista = /(todos|lista|nombres).*(candidat|postulant)|(candidat|postulant)\w* (de|para|a) (la )?(vacante )?\w/.test(t);
+  if (!esCV && !esPDF && !esLista) return null;
+  // Preguntas de conteo ("cuántos cv llegaron hoy") no son pedidos de envío.
+  if (/\bcuant[oa]s?\b/.test(t)) return null;
+  const cmd = esCV ? 'enviar_cvs' : esPDF ? 'pdf_candidatos' : 'lista_candidatos';
+
+  let periodo = null, mes, anio;
+  if (/\bhoy\b/.test(t)) periodo = 'hoy';
+  else if (/\bayer\b/.test(t)) periodo = 'ayer';
+  else if (/semana|7 dias/.test(t)) periodo = 'semana';
+  else if (/\b(todos|todas|historico|siempre)\b/.test(t) && !esLista) periodo = 'todos';
+  else {
+    for (const [n, num] of Object.entries(MESES)) {
+      if (n.length >= 4 && new RegExp(`\\b${n}\\b`).test(t)) { periodo = 'mes'; mes = num; anio = parseAnio(t); break; }
+    }
+    if (!periodo && /\bmes\b/.test(t)) periodo = 'mes';
+  }
+
+  // "el cv de juan perez" → nombre
+  const mNom = esCV && t.match(/\b(?:el )cv (?:de|del) ([a-zñ ]{3,60})$/);
+  // Puesto: lo que sigue a "de/para/a la vacante", sin palabras de periodo/relleno
+  let puesto = '';
+  const mP = t.match(/(?:candidat\w*|postulant\w*|cvs?|curricul\w*|vacante)\s+(?:de la vacante |de |del |para |a la vacante |a )?(?:la vacante )?(.+)$/);
+  if (mP) {
+    puesto = mP[1]
+      .replace(/\b(de|del|en|la|el|los|las|esta|este|ultim[oa]s?|mes|semana|hoy|ayer|todos|todas|historico|pdf|por favor|porfa|\d{4}|7 dias|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b/g, ' ')
+      .replace(/\s+/g, ' ').trim();
+    if (/^(candidat|postulant|vacante|cv)/.test(puesto)) puesto = '';
+  }
+  // Lista sin vacante ("candidatos de hoy") → comando genérico de candidatos.
+  if (cmd === 'lista_candidatos' && !puesto) return null;
+  // "el cv de X": X puede ser persona o vacante → el handler prueba primero como nombre.
+  return { cmd, puesto: puesto || null, periodo, mes, anio, nombreAlt: mNom ? mNom[1].trim() : null };
+}
+
 // ── Detectar intención del mensaje ────────────────────────────────────────────
 function detectarComando(texto) {
   const t = texto.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
-  if (/ayuda|comandos|help|que puedes|que puedo/.test(t)) return { cmd: 'ayuda' };
+  if (/\bayuda\b|\bcomandos\b|\bhelp\b|que puedes|que puedo/.test(t)) return { cmd: 'ayuda' };
+
+  // Estudio de mercado laboral — "busca en el mercado gerente de planta"
+  const mMercado = t.match(/busca(?:r)?(?: en)?(?: el)? mercado (.+)/);
+  if (mMercado) return { cmd: 'mercado', puesto: mMercado[1].trim() };
+
+  // Candidatos por vacante: CVs / PDF / lista (antes de velocidad, ranking pdfs y "candidatos")
+  const pc = parsePeticionCandidatos(t);
+  if (pc) return pc;
 
   if (/velocidad|pagespeed|page speed|rendimiento|performance|lighthouse|\bseo\b/.test(t)) return { cmd: 'velocidad' };
 
   // Ranking de PDFs — patron estricto para no robar "resumen en pdf" (eso es reporte)
   if (/(que|cual).*pdf|pdf.*(mas|ranking)|ranking.*(pdf|catalogo)|catalogo.*mas/.test(t)) return { cmd: 'pdfs' };
-
-  // Estudio de mercado laboral — "busca en el mercado gerente de planta"
-  const mMercado = t.match(/busca(?:r)?(?: en)?(?: el)? mercado (.+)/);
-  if (mMercado) return { cmd: 'mercado', puesto: mMercado[1].trim() };
 
   if (/candidato|reclutamiento|postulante|cv|solicitud/.test(t)) return { cmd: 'candidatos' };
   if (/vacante|empleo|puesto|trabajo|plaza/.test(t)) return { cmd: 'vacantes' };
@@ -110,6 +155,9 @@ function tienePermiso(perms, cmd) {
     mensajes:     'messages',
     pdfs:         'reports',
     mercado:      'candidates',
+    enviar_cvs:   'candidates',
+    pdf_candidatos: 'candidates',
+    lista_candidatos: 'candidates',
     velocidad:    '*', // monitoreo — solo admins totales
     ayuda:        null, // siempre permitido
   };
@@ -122,9 +170,10 @@ function tienePermiso(perms, cmd) {
 // pdfData = { titulo, stats, extra } → notify.js lo convierte en PDF
 
 // ── Ejecutar comando y generar respuesta ──────────────────────────────────────
-export async function ejecutarComando(texto, permsArray) {
+export async function ejecutarComando(texto, permsArray, opts = {}) {
   const perms = permsArray || [];
-  const { cmd, mes, anio, puesto } = detectarComando(texto);
+  const det = detectarComando(texto);
+  const { cmd, mes, anio, puesto } = det;
 
   if (!tienePermiso(perms, cmd)) {
     return { text: `No tienes permiso para ese comando.\nEscribe *ayuda* para ver los disponibles.` };
@@ -139,12 +188,60 @@ export async function ejecutarComando(texto, permsArray) {
       lineas.push('📋 *resumen* → totales históricos + PDF');
     }
     if (perms.includes('candidates') || perms.includes('*')) lineas.push('👥 *candidatos* → últimos postulantes');
+    if (perms.includes('candidates') || perms.includes('*')) lineas.push('*candidatos de [vacante]* → lista de nombres');
+    if (perms.includes('candidates') || perms.includes('*')) lineas.push('*cv [vacante] semana|mes|todos* → envía los CV (máx 10)');
+    if (perms.includes('candidates') || perms.includes('*')) lineas.push('*pdf candidatos [vacante] semana|mes|todos* → PDF con la lista');
     if (perms.includes('candidates') || perms.includes('*')) lineas.push('*busca en el mercado [puesto]* → estudio de mercado laboral');
     if (perms.includes('vacantes') || perms.includes('*')) lineas.push('💼 *vacantes* → vacantes activas');
     if (perms.includes('distribuidores') || perms.includes('*')) lineas.push('🏢 *distribuidores* → últimos contactos');
     if (perms.includes('messages') || perms.includes('*')) lineas.push('💬 *mensajes* → últimas consultas del bot');
     if (perms.includes('*')) lineas.push('*velocidad* → PageSpeed del sitio (SEO y rendimiento)');
     return { text: lineas.join('\n') };
+  }
+
+  if (cmd === 'enviar_cvs' || cmd === 'pdf_candidatos' || cmd === 'lista_candidatos') {
+    const { ejecutarToolDirecto } = await import('./wa-assistant.js');
+    const args = { puesto: det.puesto || undefined, periodo: det.periodo || undefined, mes: det.mes, anio: det.anio };
+    if (cmd === 'lista_candidatos') {
+      if (!args.puesto) return { text: 'Dime la vacante. Ej: *candidatos de ayudante general*' };
+      const { result: r } = await ejecutarToolDirecto('postulaciones_por_vacante', { ...args, limite: 100 }, perms, opts.rhScope);
+      if (r.error) return { text: 'No tienes acceso a candidatos.' };
+      if (r.ambiguo) return { text: `Varias vacantes coinciden:\n${r.opciones.map(o => `- ${o}`).join('\n')}\nEscribe el nombre completo.` };
+      if (!r.postulaciones) return { text: `Sin candidatos para *${args.puesto}* (${r.periodo}).` };
+      const L = [`*Candidatos de ${r.puesto}* (${r.periodo}): ${r.postulaciones}`, ''];
+      r.candidatos.forEach((c, i) => L.push(`${i + 1}. *${c.nombre || '—'}* — ${c.fecha || ''}${c.tiene_cv ? ' · CV' : ''}`));
+      if (r.postulaciones > r.candidatos.length) L.push('', `Mostrando ${r.candidatos.length}. Pide *pdf candidatos ${r.puesto} todos* para la lista completa.`);
+      return { text: L.join('\n') };
+    }
+    // "el cv de X": probar primero como persona; si no existe, seguir como vacante.
+    if (cmd === 'enviar_cvs' && det.nombreAlt) {
+      const { result: rn, documents: dn } = await ejecutarToolDirecto('enviar_cvs', { nombre: det.nombreAlt, periodo: 'todos', confirmado: true }, perms, opts.rhScope);
+      if (rn.error) return { text: 'No tienes acceso a candidatos.' };
+      if (rn.ok) return { text: `Te envío el CV de *${rn.nombres[0]}*.`, documents: dn };
+      if (rn.ambiguo) return { text: `Varias personas coinciden:\n${rn.opciones.map(o => `- ${o}`).join('\n')}\nEscribe el nombre completo.` };
+      if (rn.con_cv === 0) return { text: `${det.nombreAlt} no tiene CV adjunto.` };
+    }
+    // Sin IA no hay conversación: si falta periodo, pedirlo en el mismo mensaje.
+    if (!args.periodo && !args.nombre) {
+      const q = cmd === 'enviar_cvs' ? 'cv' : 'pdf candidatos';
+      return { text: `¿De qué periodo? Escribe por ejemplo:\n- *${q} ${args.puesto || '[vacante]'} semana*\n- *${q} ${args.puesto || '[vacante]'} mes*\n- *${q} ${args.puesto || '[vacante]'} todos*` };
+    }
+    // Sin IA no hay ida y vuelta para confirmar: el comando explícito ya es la confirmación (tope MAX_CVS igual aplica).
+    const { result: r, documents } = await ejecutarToolDirecto(cmd, { ...args, confirmado: true }, perms, opts.rhScope);
+    if (r.error) return { text: 'No tienes acceso a candidatos.' };
+    if (r.ambiguo) return { text: `Varias coinciden:\n${r.opciones.map(o => `- ${o}`).join('\n')}\nEscribe el nombre completo.` };
+    if (cmd === 'pdf_candidatos') {
+      if (!r.ok) return { text: r.nota || 'No pude generar el PDF.' };
+      return { text: `PDF de *${r.puesto}* (${r.periodo}): ${r.total} candidato(s). Te lo envío.`, documents };
+    }
+    if (!r.ok) {
+      const sin = r.sin_cv?.length ? `\nSin CV: ${r.sin_cv.join(', ')}` : '';
+      return { text: `${r.nota || 'No hay CVs para enviar.'}${sin}` };
+    }
+    const L = [`Te envío ${r.enviando} CV(s) de *${r.puesto}* (${r.periodo}):`, ''];
+    r.nombres.forEach((n, i) => L.push(`${i + 1}. ${n}`));
+    if (r.sin_cv?.length) L.push('', `Sin CV: ${r.sin_cv.join(', ')}`);
+    return { text: L.join('\n'), documents };
   }
 
   if (cmd === 'mercado') {

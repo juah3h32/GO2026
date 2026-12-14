@@ -137,7 +137,7 @@ async function run(request, url) {
       dbg.notReplied++;
 
       try {
-        const st = await handleIncomingMessage(parsed, origin);
+        const st = await handleIncomingMessage(parsed, origin, { deadline: t0 + 50_000 });
         processed++;
         if (st && st !== 'sent' && st !== 'already-replied') errDetail.push(st);
       } catch (e) { errDetail.push(`proc: ${e.message}`); }

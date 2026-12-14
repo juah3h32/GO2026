@@ -53,11 +53,13 @@ function enRango(ts, desde, hasta) {
 }
 
 // Filtra una lista de registros por periodo usando su campo de fecha (ts/created_at)
-function filtrarPorPeriodo(lista, periodo, mes, anio) {
+function filtrarPorPeriodo(lista, periodo, mes, anio, desde, hasta) {
   if (!periodo || periodo === 'todos' || periodo === 'historico') {
     return { items: lista, rango: { label: 'Histórico completo' } };
   }
-  const r = rangoPeriodo(periodo, mes, anio);
+  const r = periodo === 'rango' && /^\d{4}-\d{2}-\d{2}$/.test(desde || '')
+    ? { desde, hasta: /^\d{4}-\d{2}-\d{2}$/.test(hasta || '') ? hasta : ymd(hoyMX()), label: `Del ${desde} al ${/^\d{4}-\d{2}-\d{2}$/.test(hasta || '') ? hasta : ymd(hoyMX())}` }
+    : rangoPeriodo(periodo, mes, anio);
   const items = lista.filter(x => enRango(x.ts || x.created_at, r.desde, r.hasta));
   return { items, rango: r };
 }
@@ -218,8 +220,11 @@ const TOOLS = [
         type: 'object',
         properties: {
           puesto: { type: 'string', description: 'Opcional: nombre del puesto para ver quiénes se registraron a esa vacante específica.' },
-          periodo: { type: 'string', enum: ['hoy','ayer','semana','mes','todos'], description: 'Filtrar postulaciones por fecha. Omitir = histórico.' },
+          periodo: { type: 'string', enum: ['hoy','ayer','semana','mes','rango','todos'], description: 'Filtrar postulaciones por fecha. Omitir = histórico.' },
           mes: { type: 'integer' }, anio: { type: 'integer' },
+          desde: { type: 'string', description: 'YYYY-MM-DD si periodo=rango' },
+          hasta: { type: 'string', description: 'YYYY-MM-DD si periodo=rango' },
+          limite: { type: 'integer', description: 'Cuántos nombres listar (default 50, máx 100). Si piden "todos", usa 100.' },
         },
       },
     },
@@ -547,6 +552,80 @@ const TOOLS = [
   },
 ];
 
+const PERIODO_PROPS = {
+  periodo: { type: 'string', enum: ['hoy','ayer','semana','mes','rango','todos'], description: 'semana = últimos 7 días; mes = mes en curso o el indicado; rango = desde/hasta; todos = histórico. Si el usuario NO dijo periodo, OMITELO (la herramienta pedirá aclarar).' },
+  mes:   { type: 'integer' }, anio: { type: 'integer' },
+  desde: { type: 'string', description: 'YYYY-MM-DD si periodo=rango' },
+  hasta: { type: 'string', description: 'YYYY-MM-DD si periodo=rango' },
+};
+TOOLS.push(
+  {
+    type: 'function',
+    function: {
+      name: 'enviar_cvs',
+      description: 'ENVÍA por WhatsApp los ARCHIVOS de CV de candidatos registrados (adjuntos reales). Para "mándame los CV", "envíame los currículums de la vacante X", "pásame el CV de Juan". Filtra por puesto/vacante, por nombre y por periodo. Si el usuario no dijo periodo, OMITE periodo: la herramienta pedirá "¿de esta semana, del mes o todos?".',
+      parameters: {
+        type: 'object',
+        properties: {
+          puesto: { type: 'string', description: 'Vacante/puesto. Omitir = todas las vacantes.' },
+          nombre: { type: 'string', description: 'Nombre de un candidato específico.' },
+          ...PERIODO_PROPS,
+          confirmado: { type: 'boolean', description: 'true solo cuando el usuario ya confirmó un envío grande.' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'pdf_candidatos',
+      description: 'Genera y ENVÍA un PDF con la LISTA de candidatos (nombre, teléfono, email, ubicación, fecha, estatus, si tiene CV) de una vacante o de todas. Para "hazme un PDF/reporte con los candidatos de X", "mándame la lista en PDF". NO es el reporte de estadísticas (eso es enviar_reporte_pdf).',
+      parameters: {
+        type: 'object',
+        properties: {
+          puesto: { type: 'string', description: 'Vacante/puesto. Omitir = todas.' },
+          filtro_status: { type: 'string', description: 'nuevo, visto, contactado, descartado. Omitir = todos.' },
+          ...PERIODO_PROPS,
+        },
+      },
+    },
+  },
+);
+
+// Agrupa candidatos por puesto y resuelve el puesto pedido.
+// { candidatos, puesto } | { ambiguo: [puestos] } | { ninguno: true }
+function resolverPuesto(leads, puesto) {
+  if (!puesto) return { candidatos: leads, puesto: 'Todas las vacantes' };
+  const q = norm(puesto);
+  const grupos = {};
+  for (const c of leads) {
+    const p = (c.puesto || 'Sin especificar').trim();
+    (grupos[norm(p)] ||= { nombre: p, items: [] }).items.push(c);
+  }
+  if (grupos[q]) return { candidatos: grupos[q].items, puesto: grupos[q].nombre };
+  const hits = Object.entries(grupos).filter(([k]) => k.includes(q) || q.includes(k));
+  if (!hits.length) return { ninguno: true };
+  if (hits.length === 1) return { candidatos: hits[0][1].items, puesto: hits[0][1].nombre };
+  return { ambiguo: hits.map(([, g]) => `${g.nombre} (${g.items.length})`) };
+}
+
+// Candidatos visibles para ESTE número (mismo alcance que el panel). Sin CV pesado.
+async function leerCandidatos(ctx) {
+  const scope = Array.isArray(ctx?.rhScope) ? ctx.rhScope : null;
+  return (await readRecruitmentLeads({ isAdmin: !scope, rhUserId: scope, includeCv: false, limit: 5000 })) || [];
+}
+
+// Agrega adjunto evitando duplicados si el modelo llama la tool 2 veces.
+function pushDoc(ctx, doc) {
+  const key = doc.cvId != null ? `cv:${doc.cvId}` : `f:${doc.filename}`;
+  if (ctx.documents.some(d => (d.cvId != null ? `cv:${d.cvId}` : `f:${d.filename}`) === key)) return false;
+  ctx.documents.push(doc);
+  return true;
+}
+
+const MAX_CVS = 10;          // tope por petición: maxDuration 60s en Vercel + anti-spam WhatsApp
+const CONFIRMAR_CVS_DESDE = 6; // a partir de aquí pide confirmación
+
 // ── Permisos requeridos por tool — enforcement en CÓDIGO, no en el prompt ────
 const TOOL_PERMS = {
   obtener_estadisticas:        'reports',
@@ -557,6 +636,8 @@ const TOOL_PERMS = {
   cancelar_programado:         'reports',
   obtener_candidatos:          'candidates',
   postulaciones_por_vacante:   'candidates',
+  enviar_cvs:                  'candidates',
+  pdf_candidatos:              'candidates',
   obtener_vacantes:            'vacantes',
   obtener_distribuidores:      'distribuidores',
   obtener_consultas_recientes: 'messages',
@@ -625,7 +706,7 @@ async function ejecutarTool(name, args, ctx) {
   }
 
   if (name === 'obtener_candidatos') {
-    let leads = (await readRecruitmentLeads()) || [];
+    let leads = await leerCandidatos(ctx);
     const totalGeneral = leads.length;
     // Filtro de fecha exacto (hoy/ayer/semana/mes)
     const { items, rango } = filtrarPorPeriodo(leads, args.periodo, args.mes, args.anio);
@@ -688,9 +769,9 @@ async function ejecutarTool(name, args, ctx) {
   }
 
   if (name === 'postulaciones_por_vacante') {
-    let leads = (await readRecruitmentLeads()) || [];
-    // Filtro de fecha exacto (postulaciones de hoy/semana/mes)
-    const { items, rango } = filtrarPorPeriodo(leads, args.periodo, args.mes, args.anio);
+    let leads = await leerCandidatos(ctx);
+    // Filtro de fecha exacto (postulaciones de hoy/semana/mes/rango)
+    const { items, rango } = filtrarPorPeriodo(leads, args.periodo, args.mes, args.anio, args.desde, args.hasta);
     leads = items;
     const periodoLabel = rango.label || 'Histórico completo';
     // Agrupar por puesto
@@ -706,18 +787,21 @@ async function ejecutarTool(name, args, ctx) {
 
     // Si pidió un puesto específico, listar los candidatos
     if (args.puesto) {
-      const f = String(args.puesto).toLowerCase();
-      const match = Object.entries(conteo).find(([p]) => p.toLowerCase().includes(f));
-      if (!match) return { periodo: periodoLabel, puesto: args.puesto, postulaciones: 0, candidatos: [], nota: 'Sin postulaciones para ese puesto en el periodo' };
+      const r = resolverPuesto(leads, args.puesto);
+      if (r.ambiguo) return { periodo: periodoLabel, ambiguo: true, opciones: r.ambiguo, nota: 'Varios puestos coinciden; pide al usuario que elija.' };
+      if (r.ninguno) return { periodo: periodoLabel, puesto: args.puesto, postulaciones: 0, candidatos: [], nota: 'Sin postulaciones para ese puesto en el periodo' };
+      const lim = Math.min(Math.max(parseInt(args.limite) || 50, 1), 100);
       return {
         periodo: periodoLabel,
-        puesto: match[0],
-        postulaciones: match[1].length,
-        candidatos: match[1].slice(0, 15).map(c => ({
+        puesto: r.puesto,
+        postulaciones: r.candidatos.length,
+        mostrando: Math.min(lim, r.candidatos.length),
+        candidatos: r.candidatos.slice(0, lim).map(c => ({
           nombre: c.nombre, estatus: c.status || 'nuevo',
           estado: c.estado_rep || c.estado, telefono: c.telefono, email: c.email,
-          fecha: fechaMX(c.ts || c.created_at),
+          fecha: fechaMX(c.ts || c.created_at), tiene_cv: !!c.tiene_cv,
         })),
+        nota: r.candidatos.length > lim ? `Hay ${r.candidatos.length}; ofrece el PDF (pdf_candidatos) con la lista completa.` : undefined,
       };
     }
 
@@ -729,9 +813,64 @@ async function ejecutarTool(name, args, ctx) {
     };
   }
 
+  if (name === 'enviar_cvs' || name === 'pdf_candidatos') {
+    const que = name === 'enviar_cvs' ? 'los CV' : 'el PDF de candidatos';
+    const dePuesto = args.puesto ? ` de ${args.puesto}` : '';
+    if (!args.periodo && !args.nombre) {
+      return { requiere_periodo: true, nota: `Pregunta en UNA linea, mencionando el puesto: "¿Quieres ${que}${dePuesto} de esta semana, del mes o todos?" y espera respuesta.` };
+    }
+    let leads = await leerCandidatos(ctx);
+    const { items, rango } = filtrarPorPeriodo(leads, args.periodo || 'todos', args.mes, args.anio, args.desde, args.hasta);
+    const r = resolverPuesto(items, args.puesto);
+    if (r.ambiguo) return { ambiguo: true, opciones: r.ambiguo, nota: 'Varios puestos coinciden; lista las opciones y pide que elija.' };
+    if (r.ninguno) return { periodo: rango.label, puesto: args.puesto, total: 0, nota: 'Sin candidatos para ese puesto en el periodo.' };
+    let cands = r.candidatos;
+    if (args.nombre) {
+      const b = buscarPorNombre(cands, args.nombre);
+      if (b.ninguno) return { total: 0, nota: `No encontré a "${args.nombre}" en ese periodo/puesto.` };
+      if (b.varios) return { ambiguo: true, opciones: b.varios.slice(0, 10).map(c => `${c.nombre} — ${c.puesto} (${fechaMX(c.ts)})`), nota: 'Varios coinciden; pide que elija.' };
+      cands = [b.match];
+    }
+    if (args.filtro_status) {
+      const f = String(args.filtro_status).toLowerCase();
+      cands = cands.filter(c => (c.status || 'nuevo').toLowerCase() === f);
+    }
+
+    if (name === 'pdf_candidatos') {
+      const { generateCandidatesPDF, getLogoBase64Safe } = await import('./notify.js');
+      const rows = cands.map(c => ({
+        nombre: c.nombre, telefono: c.telefono, email: c.email,
+        estado: [c.estado_rep, c.colonia].filter(Boolean).join(' / '),
+        fecha: fechaMX(c.ts || c.created_at), estatus: c.status || 'nuevo', cv: c.tiene_cv ? 'Si' : 'No',
+      }));
+      const titulo = `Candidatos ${r.puesto}`;
+      const { buffer, filename } = await generateCandidatesPDF({ titulo, periodo: rango.label, rows }, getLogoBase64Safe());
+      pushDoc(ctx, { buffer, filename, mimetype: 'application/pdf' });
+      return { ok: true, pdf_generado: filename, puesto: r.puesto, periodo: rango.label, total: rows.length, nota: 'El PDF se envía como adjunto después de tu mensaje. Confirma en una línea con el total.' };
+    }
+
+    // enviar_cvs
+    const conCV = cands.filter(c => c.tiene_cv);
+    const sinCV = cands.filter(c => !c.tiene_cv).map(c => c.nombre);
+    if (!conCV.length) return { periodo: rango.label, puesto: r.puesto, total_candidatos: cands.length, con_cv: 0, sin_cv: sinCV.slice(0, 20), nota: 'Ninguno tiene CV adjunto.' };
+    if (conCV.length > MAX_CVS && !args.confirmado) {
+      return { requiere_confirmacion: true, con_cv: conCV.length, maximo: MAX_CVS, nota: `Pregunta textual: "Hay ${conCV.length} CVs de ${r.puesto} (${rango.label}). Puedo mandarte ${MAX_CVS} por envío (los más recientes). ¿Te mando esos ${MAX_CVS}, acotamos el periodo o prefieres el PDF con la lista?" Si confirma, llama de nuevo con puesto="${args.puesto || ''}", periodo="${args.periodo || 'todos'}" y confirmado=true.` };
+    }
+    if (conCV.length >= CONFIRMAR_CVS_DESDE && !args.confirmado) {
+      return { requiere_confirmacion: true, con_cv: conCV.length, nota: `Pregunta textual: "Son ${conCV.length} CVs de ${r.puesto} (${rango.label}). ¿Te los mando?" Si confirma, llama de nuevo con puesto="${args.puesto || ''}", periodo="${args.periodo || 'todos'}" y confirmado=true.` };
+    }
+    const envio = conCV.slice(0, MAX_CVS);
+    for (const c of envio) pushDoc(ctx, { cvId: c.id, nombre: c.nombre, puesto: c.puesto });
+    return {
+      ok: true, periodo: rango.label, puesto: r.puesto, enviando: envio.length,
+      nombres: envio.map(c => c.nombre), sin_cv: sinCV.slice(0, 20),
+      nota: 'Los archivos se envían después de tu mensaje. Lista los nombres numerados y menciona quiénes no tienen CV.',
+    };
+  }
+
   if (name === 'metricas_dashboard') {
     const data = await readAllData();
-    const leads = (await readRecruitmentLeads()) || [];
+    const leads = (await readRecruitmentLeads({ includeCv: false })) || [];
     const distrib = (await readLeads()) || [];
     const vac = await readVacantes(true);
 
@@ -1148,7 +1287,7 @@ async function ejecutarTool(name, args, ctx) {
     const VALID = ['nuevo','visto','contactado','descartado','contratado'];
     const st = norm(args.estatus);
     if (!VALID.includes(st)) return { error: `Estatus invalido. Usa: ${VALID.join(', ')}.` };
-    const leads = (await readRecruitmentLeads()) || [];
+    const leads = await leerCandidatos(ctx);
     const b = buscarPorNombre(leads, args.nombre, ['nombre']);
     if (b.ninguno) return { error: `No encontre un candidato llamado "${args.nombre}".` };
     if (b.varios) return { ambiguo: true, opciones: b.varios.map(c => `${c.nombre} (${c.puesto || 's/puesto'})`), instruccion: 'Hay varios candidatos que coinciden. Pide al usuario que especifique cual.' };
@@ -1244,7 +1383,7 @@ Tienes acceso a los datos reales del sistema BotGO (el chatbot de la página web
 
 PERMISOS DEL USUARIO: ${JSON.stringify(perms)} (* = acceso total). Cada area depende de un permiso:
 - reports → estadisticas, métricas/control total, comparativos, reportes PDF, ranking de PDFs, velocidad/PageSpeed
-- candidates → candidatos, postulaciones por vacante, busqueda de mercado/scout
+- candidates → candidatos, postulaciones/lista por vacante, envío de CVs, PDF de candidatos, busqueda de mercado/scout
 - vacantes → vacantes publicadas
 - distribuidores → contactos de distribuidores
 - messages → consultas de clientes
@@ -1286,6 +1425,12 @@ Reglas:
 - MENU NUMERADO: si el mensaje anterior del bot mostró un menú con números y el usuario responde SOLO un número (o "opción 2", "el 3"), interpreta: *1*=sueldo, *2*=requisitos, *3*=vacante, *4*=publicar, *5*=candidatos. Llama buscar_mercado_vacante con ese enfoque y el puesto del historial. NUNCA repitas el mismo enfoque anterior si el usuario pide algo distinto.
 - CONFIRMACIONES (CRITICO — no entres en bucle de preguntas): si en tu mensaje ANTERIOR ofreciste hacer algo (ej. "¿busco candidatos para X?", "¿te armo la vacante?", "¿quieres el sueldo?") y el usuario responde afirmativo ("si", "sí", "dale", "hazlo", "va", "ok", "órale", "adelante", "claro", "sale"), EJECUTA esa accion DE INMEDIATO con la herramienta correspondiente y el puesto del historial. JAMAS vuelvas a preguntar lo mismo. Ej: ofreciste buscar candidatos y dice "si" → buscar_mercado_vacante enfoque=candidatos con ese puesto. NUNCA ofrezcas una accion que no vayas a ejecutar al confirmar.
 - OJO: candidatos YA registrados en el sistema → obtener_candidatos; mercado externo → buscar_mercado_vacante.
+- CANDIDATOS POR VACANTE (permiso candidates):
+  * "todos los candidatos de X", "lista de los que aplicaron a X", "quiénes se postularon a X" → postulaciones_por_vacante con puesto=X y limite=100. Lista TODOS los nombres numerados (formato de contactos). Si la nota dice que hay más, ofrece el PDF.
+  * "mándame/envíame/pásame los CV(s) / currículums [de X]" → enviar_cvs. Si NO dijo periodo, llama SIN periodo: la herramienta te pedirá preguntar "¿de esta semana, del mes o todos?". Cuando responda ("de la semana" → semana, "del mes" → mes, "todos" → todos, "de noviembre" → mes con mes=11), llama de nuevo con el MISMO puesto del historial. "el CV de [nombre]" → enviar_cvs con nombre (no requiere periodo).
+  * "PDF/reporte/documento con los candidatos de X", "la lista en PDF" → pdf_candidatos (mismas reglas de periodo). NO uses enviar_reporte_pdf para esto.
+  * Si devuelve requiere_confirmacion=true → pregunta y espera el "sí"; al confirmar llama con confirmado=true y los mismos filtros. Si devuelve ambiguo=true → lista opciones y pide elegir.
+  * Nunca digas que enviaste archivos si la herramienta no devolvió ok=true.
 - DESLINDE de herramientas de ANALISIS — son DISTINTAS, NO las confundas ni las mezcles. Elige UNA segun lo que pida:
   * analizar_velocidad = VELOCIDAD / SEO / rendimiento segun Google PageSpeed (scores 0-100, LCP, "que mejorar"). Frases: "analiza la velocidad", "que tan rapido carga", "como esta el SEO", "pagespeed", "puntaje de Google", "rendimiento del sitio". NUNCA uses otra herramienta para esto.
   * rastrear_sitio = recorre las paginas y detecta RUTAS o RECURSOS ROTOS (imagenes/videos/404). Frases: "revisa todas las paginas", "que todo cargue", "hay algo roto", "alguna pagina no abre".
@@ -1351,12 +1496,12 @@ LISTAS DE CONTACTOS (distribuidores / candidatos) — formato OBLIGATORIO, MUY l
 }
 
 // ── Loop principal con OpenAI ─────────────────────────────────────────────────
-export async function ejecutarAsistente(texto, permsArray, phone) {
+export async function ejecutarAsistente(texto, permsArray, phone, opts = {}) {
   const apiKey = process.env.OPENAI_API_KEY || import.meta.env?.OPENAI_API_KEY;
   if (!apiKey) return null; // sin API key → caller usa fallback de comandos
 
   const perms = permsArray || [];
-  const ctx = { pdfData: null, reportRequest: null, perms, phone };
+  const ctx = { pdfData: null, reportRequest: null, documents: [], perms, phone, rhScope: opts.rhScope ?? null };
 
   const messages = [
     { role: 'system', content: systemPrompt(perms) },
@@ -1415,7 +1560,7 @@ export async function ejecutarAsistente(texto, permsArray, phone) {
     const text = waFormat((msg.content || '').trim());
 
     // Si prometió actuar sin ejecutar herramienta, forzar una ronda con tool.
-    if (!forzado && esPromesaVacia(text) && !ctx.pdfData && !ctx.reportRequest) {
+    if (!forzado && esPromesaVacia(text) && !ctx.pdfData && !ctx.reportRequest && !ctx.documents.length) {
       forzado = true;
       messages.push({ role: 'system', content: 'No anuncies que vas a hacerlo: EJECUTA la herramienta apropiada AHORA y entrega el resultado.' });
       continue;
@@ -1428,11 +1573,19 @@ export async function ejecutarAsistente(texto, permsArray, phone) {
       continue;
     }
 
-    if (!text && !ctx.pdfData && !ctx.reportRequest) return null;
-    return { text: text || 'Aquí tienes tu reporte.', pdfData: ctx.pdfData, reportRequest: ctx.reportRequest };
+    if (!text && !ctx.pdfData && !ctx.reportRequest && !ctx.documents.length) return null;
+    return { text: text || 'Aquí tienes lo que pediste.', pdfData: ctx.pdfData, reportRequest: ctx.reportRequest, documents: ctx.documents };
   }
 
-  return { text: 'No pude completar la consulta, intenta de nuevo.', pdfData: ctx.pdfData, reportRequest: ctx.reportRequest };
+  return { text: 'No pude completar la consulta, intenta de nuevo.', pdfData: ctx.pdfData, reportRequest: ctx.reportRequest, documents: ctx.documents };
+}
+
+// Ejecuta una tool SIN IA (fallback de comandos cuando OpenAI no responde).
+// Mismo enforcement de permisos y alcance RH.
+export async function ejecutarToolDirecto(name, args, permsArray, rhScope = null) {
+  const ctx = { pdfData: null, reportRequest: null, documents: [], perms: permsArray || [], phone: null, rhScope };
+  const result = await ejecutarTool(name, args || {}, ctx);
+  return { result, documents: ctx.documents };
 }
 
 // Convierte markdown estándar al formato de WhatsApp

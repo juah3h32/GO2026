@@ -147,6 +147,7 @@ function getLogoBase64() {
     return `data:image/png;base64,${readFileSync(p).toString('base64')}`;
   } catch { return null; }
 }
+export function getLogoBase64Safe() { return getLogoBase64(); }
 
 // ── Configuración de Chrome (mismo que send-now.js) ───────────────────────────
 const LOCAL_CHROME = [
@@ -450,6 +451,90 @@ export async function generateReportPDF(pdfData, logoBase64) {
   const safe     = s => (s||'').replace(/[^a-zA-Z0-9]/g,'_').slice(0,20);
   const filename = `Reporte_${safe(titulo)}.pdf`;
   return { buffer: Buffer.from(bytes), filename };
+}
+
+// ── PDF: lista de candidatos (tabla multipágina, pdf-lib) ────────────────────
+// rows = [{ nombre, telefono, email, estado, fecha, estatus, cv }]
+export async function generateCandidatesPDF({ titulo, periodo, rows = [] }, logoBase64) {
+  const now = new Date().toLocaleString('es-MX', {
+    timeZone: 'America/Mexico_City', day:'2-digit', month:'long', year:'numeric', hour:'2-digit', minute:'2-digit',
+  });
+  const doc  = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  let logo = null;
+  if (logoBase64 && logoBase64.startsWith('data:image/png')) {
+    try { logo = await doc.embedPng(Buffer.from(logoBase64.split(',')[1], 'base64')); } catch { logo = null; }
+  }
+
+  const W = 841.89, H = 595.28, M = 32; // A4 horizontal
+  const COLS = [
+    { key: 'n',        label: '#',          w: 24 },
+    { key: 'nombre',   label: 'Nombre',     w: 170 },
+    { key: 'telefono', label: 'Teléfono',   w: 95 },
+    { key: 'email',    label: 'Email',      w: 170 },
+    { key: 'estado',   label: 'Ubicación',  w: 105 },
+    { key: 'fecha',    label: 'Fecha',      w: 66 },
+    { key: 'estatus',  label: 'Estatus',    w: 78 },
+    { key: 'cv',       label: 'CV',         w: 30 },
+  ];
+  const ROW_H = 18, SIZE = 8;
+  const clip = (s, w, f = font) => {
+    let t = winAnsi(s);
+    if (f.widthOfTextAtSize(t, SIZE) <= w - 8) return t;
+    while (t.length && f.widthOfTextAtSize(t + '...', SIZE) > w - 8) t = t.slice(0, -1);
+    return t + '...';
+  };
+
+  let page, y, pageNum = 0;
+  const newPage = () => {
+    page = doc.addPage([W, H]); pageNum++;
+    y = H - M;
+    const headH = pageNum === 1 ? 70 : 34;
+    page.drawRectangle({ x: M, y: y - headH, width: W - 2*M, height: headH, color: hexRgb(ORANGE) });
+    let tx = M + 14;
+    if (pageNum === 1) {
+      if (logo) { page.drawImage(logo, { x: M + 14, y: y - headH/2 - 20, width: 40, height: 40 }); tx = M + 66; }
+      page.drawText('BOTGO - GRUPO ORTIZ', { x: tx, y: y - 20, size: 7, font: bold, color: rgb(1,1,1) });
+      page.drawText(winAnsi(titulo || 'Candidatos').toUpperCase().slice(0, 70), { x: tx, y: y - 40, size: 16, font: bold, color: rgb(1,1,1) });
+      page.drawText(winAnsi(`${periodo || ''} · ${rows.length} candidato(s)`), { x: tx, y: y - 56, size: 9, font, color: rgb(1,1,1) });
+      const dw = font.widthOfTextAtSize(winAnsi(now), 8);
+      page.drawText(winAnsi(now), { x: W - M - 14 - dw, y: y - 20, size: 8, font, color: rgb(1,1,1) });
+    } else {
+      page.drawText(winAnsi(`${titulo || 'Candidatos'} (cont.)`).slice(0, 90), { x: tx, y: y - 22, size: 10, font: bold, color: rgb(1,1,1) });
+    }
+    y -= headH + 14;
+    // encabezado de tabla
+    let x = M;
+    page.drawRectangle({ x: M, y: y - ROW_H, width: W - 2*M, height: ROW_H, color: hexRgb(CREAM_DARK) });
+    for (const c of COLS) {
+      page.drawText(winAnsi(c.label).toUpperCase(), { x: x + 4, y: y - 12, size: 7, font: bold, color: hexRgb(GRAY_D) });
+      x += c.w;
+    }
+    y -= ROW_H;
+    page.drawText(winAnsi(`BotGO - Grupo Ortiz - Lista de candidatos - Pag. ${pageNum}`), { x: M, y: M - 14, size: 7, font, color: hexRgb(GRAY_LIGHT) });
+  };
+
+  newPage();
+  if (!rows.length) {
+    page.drawText('Sin candidatos en el periodo.', { x: M + 4, y: y - 16, size: 10, font, color: hexRgb(GRAY_D) });
+  }
+  rows.forEach((r, i) => {
+    if (y - ROW_H < M + 6) newPage();
+    if (i % 2 === 1) page.drawRectangle({ x: M, y: y - ROW_H, width: W - 2*M, height: ROW_H, color: hexRgb(CREAM) });
+    let x = M;
+    const vals = { ...r, n: String(i + 1) };
+    for (const c of COLS) {
+      const f = c.key === 'nombre' ? bold : font;
+      page.drawText(clip(vals[c.key] ?? '', c.w, f), { x: x + 4, y: y - 12, size: SIZE, font: f, color: hexRgb(BLACK) });
+      x += c.w;
+    }
+    y -= ROW_H;
+  });
+
+  const bytes = await doc.save();
+  const safe  = s => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-zA-Z0-9]/g, '_').replace(/_+/g, '_').slice(0, 40);
+  return { buffer: Buffer.from(bytes), filename: `${safe(titulo) || "Candidatos"}.pdf` };
 }
 
 // ── Subir PDF a Cloudinary (raw) y devolver link directo ─────────────────────

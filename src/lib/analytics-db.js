@@ -840,7 +840,7 @@ export async function checkDuplicateByEmail(email) {
 // includeCv=false evita traer cv_base64 (puede pesar varios MB por candidato) —
 // la vista de lista del admin no necesita el archivo, solo saber si existe.
 // El panel lo pide completo (getCandidateCV) solo al momento de descargarlo.
-export async function readRecruitmentLeads({ isAdmin = true, rhUserId = null, includeCv = true } = {}) {
+export async function readRecruitmentLeads({ isAdmin = true, rhUserId = null, includeCv = true, limit = 500 } = {}) {
   await ensureInit();
   await ensureRecruitmentTable();
 
@@ -863,7 +863,9 @@ export async function readRecruitmentLeads({ isAdmin = true, rhUserId = null, in
     sql += ` WHERE rh_user_id IN (${ids.map(() => '?').join(',')})`;
     args.push(...ids);
   }
-  sql += ` ORDER BY id DESC LIMIT 500`;
+  // Con CV (base64 pesado) el tope se queda en 500; sin CV se permite más (asistente WA).
+  const lim = Math.min(Math.max(parseInt(limit) || 500, 1), includeCv ? 500 : 5000);
+  sql += ` ORDER BY id DESC LIMIT ${lim}`;
 
   const res = await db.execute({ sql, args });
 
@@ -2211,6 +2213,32 @@ export async function getWAPhoneByUserId(userId) {
     args: [userId],
   });
   return r.rows[0] ? { phone: r.rows[0].phone, name: r.rows[0].name } : null;
+}
+
+// Alcance de candidatos para un número autorizado de WhatsApp — MISMA regla del panel:
+// número vinculado a un usuario RH (no Admin) → solo candidatos de ese RH (o de sus
+// delegados). Sin vínculo, usuario Admin o permiso '*' → null (ve todos).
+// FAIL-CLOSED: si hay vínculo pero falla la consulta del usuario → [userId].
+export async function getWARhScope(authorizedId, permissions = []) {
+  await ensureInit();
+  if (authorizedId == null || (permissions || []).includes('*')) return null;
+  let userId = null;
+  try {
+    const r = await db.execute({ sql: `SELECT user_id FROM wa_authorized WHERE id = ?`, args: [authorizedId] });
+    userId = r.rows[0]?.user_id ?? null;
+  } catch { return null; } // columna user_id aún no existe → nadie vinculado
+  if (userId == null) return null;
+  userId = Number(userId);
+  try {
+    let u;
+    try { u = (await db.execute({ sql: `SELECT can_download, scoped_rh_user_ids FROM users WHERE id = ?`, args: [userId] })).rows[0]; }
+    catch { u = (await db.execute({ sql: `SELECT can_download FROM users WHERE id = ?`, args: [userId] })).rows[0]; }
+    if (!u) return [userId];
+    if (Number(u.can_download)) return null; // Admin
+    let scoped = [];
+    try { const a = JSON.parse(u.scoped_rh_user_ids || '[]'); if (Array.isArray(a)) scoped = a.map(Number).filter(Boolean); } catch {}
+    return scoped.length ? scoped : [userId];
+  } catch { return [userId]; }
 }
 
 // Números con permiso '*' (ven todo, sin importar dueño) — oversight/catch-all

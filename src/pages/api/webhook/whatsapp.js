@@ -32,11 +32,11 @@ function freshTimestamp(ts) {
 }
 import { existsSync, readFileSync } from 'node:fs';
 import { join }       from 'node:path';
-import { claimWAIncoming, resetWAReply, updateWAIncomingReply, getWAAuthorizedByPhone, getWagoConfig, getConfig, setConfig, countRecentBotReplies, getRecentWAHistory, stageWACv, logSystemEvent } from '../../../lib/analytics-db.js';
+import { claimWAIncoming, resetWAReply, updateWAIncomingReply, getWAAuthorizedByPhone, getWagoConfig, getConfig, setConfig, countRecentBotReplies, getRecentWAHistory, stageWACv, logSystemEvent, getCandidateCV, getWARhScope } from '../../../lib/analytics-db.js';
 import { parseCatalogIntent, validateCatalogChange } from '../../../lib/wa-catalog-parser.js';
 import { applyCatalogChange } from '../../../lib/wa-catalog-sync.js';
 import { handleCatalogCommand } from '../../../lib/wa-catalog-handler.js';
-import { sendWAText, sendWAPDF, generateReportPDF, sendTyping, transcribeAudio, toWhatsAppJid, downloadWAMedia } from '../../../lib/notify.js';
+import { sendWAText, sendWAPDF, sendWADocumentRaw, generateReportPDF, sendTyping, transcribeAudio, toWhatsAppJid, downloadWAMedia } from '../../../lib/notify.js';
 import { ejecutarComando } from '../../../lib/wa-commands.js';
 import { ejecutarAsistente } from '../../../lib/wa-assistant.js';
 
@@ -298,7 +298,9 @@ export async function POST({ request }) {
 // Dedup INTELIGENTE: salta solo si el mensaje YA tiene respuesta. Si quedó sin
 // responder (fallo/timeout previo), lo reintenta — así no se pierde ninguna respuesta.
 // Devuelve un string de estado para diagnóstico.
-export async function handleIncomingMessage(msg, origin) {
+export async function handleIncomingMessage(msg, origin, opts = {}) {
+  // Límite para mandar adjuntos antes de que Vercel corte (maxDuration 60s).
+  const deadline = Number(opts.deadline) || (Date.now() + 50_000);
   if (msg?.fromMe) await handleOwnMessage(msg).catch(() => {});
   if (!msg || msg.fromMe) return 'ignored';
 
@@ -434,6 +436,7 @@ export async function handleIncomingMessage(msg, origin) {
   let replyText = null;
   let replyPdfData = null;
   let replyReportRequest = null;
+  let replyDocuments = [];
 
   if (authorized) {
     // ── Menu de funciones: directo, sin pasar por la IA ───────────────────────
@@ -474,21 +477,27 @@ export async function handleIncomingMessage(msg, origin) {
     // Solo corre si catálogos no manejaron el mensaje
     if (!replyText) try {
       let result = null;
+      // Alcance de candidatos (RH vinculado → solo los suyos, igual que el panel).
+      // Fail-closed: si truena, sin acceso a candidatos de otros.
+      let rhScope = null;
+      try { rhScope = await getWARhScope(authorized.id, authorized.permissions); }
+      catch (e) { console.error('[webhook/wa] getWARhScope:', e.message); rhScope = [-1]; }
 
       // 1. Asistente IA — entiende lenguaje natural y consulta datos reales
       try {
-        result = await ejecutarAsistente(msg.body, authorized.permissions, msg.phone);
+        result = await ejecutarAsistente(msg.body, authorized.permissions, msg.phone, { rhScope });
       } catch (e) { console.error('[webhook/wa] Asistente IA:', e.message); }
 
       // 2. Fallback: motor de comandos rígidos si la IA no responde
       if (!result) {
-        result = await ejecutarComando(msg.body, authorized.permissions);
+        result = await ejecutarComando(msg.body, authorized.permissions, { rhScope });
       }
 
       if (result && typeof result === 'object') {
         replyText          = result.text          || null;
         replyPdfData       = result.pdfData       || null;
         replyReportRequest = result.reportRequest || null;
+        replyDocuments     = Array.isArray(result.documents) ? result.documents : [];
       } else {
         replyText = String(result || '');
       }
@@ -580,7 +589,7 @@ export async function handleIncomingMessage(msg, origin) {
     }
   } else {
     // No se generó respuesta de texto y no hay reporte/PDF → liberar el claim.
-    if (savedId && !replyReportRequest && !replyPdfData) await resetWAReply(savedId).catch(() => {});
+    if (savedId && !replyReportRequest && !replyPdfData && !replyDocuments.length) await resetWAReply(savedId).catch(() => {});
   }
 
   // ── Reporte ejecutivo COMPLETO (mismo PDF del panel) ────────────────────────
@@ -640,6 +649,45 @@ export async function handleIncomingMessage(msg, origin) {
     }
   }
 
+  // ── Adjuntos del asistente (CVs / PDF lista de candidatos) ──────────────────
+  // Solo si el texto salió OK: si falló, el poll reintenta todo y se duplicarían.
+  if (replyDocuments.length && authorized && sendStatus === 'sent') {
+    const to = msg.chatId || msg.phone;
+    const EXT = { 'application/pdf': '.pdf', 'image/jpeg': '.jpg', 'image/jpg': '.jpg', 'image/png': '.png',
+      'application/msword': '.doc', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '.docx' };
+    let ok = 0, fail = 0, pendientes = [];
+    for (let i = 0; i < replyDocuments.length; i++) {
+      const d = replyDocuments[i];
+      // Sin tiempo suficiente para otro archivo → avisar en vez de cortarse a medias.
+      if (Date.now() > deadline - 6000) { pendientes = replyDocuments.slice(i); break; }
+      try {
+        if (d.buffer) {
+          await sendWADocumentRaw(to, d.buffer, d.filename, d.mimetype || 'application/pdf');
+        } else if (d.cvId != null) {
+          const cv = await getCandidateCV(d.cvId);
+          if (!cv?.cv_base64) throw new Error('CV vacío');
+          const tipo = String(cv.cv_tipo || '').toLowerCase() || 'application/pdf';
+          const ext  = (cv.cv_nombre || '').match(/\.[a-z0-9]{2,5}$/i)?.[0]?.toLowerCase() || EXT[tipo] || '.pdf';
+          const safe = String(d.nombre || 'Candidato').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9]+/g, '_').slice(0, 40);
+          await sendWADocumentRaw(to, Buffer.from(cv.cv_base64, 'base64'), `CV_${safe}${ext}`, tipo);
+        }
+        ok++;
+      } catch (e) {
+        fail++;
+        console.error(`[webhook/wa] adjunto ${i + 1}/${replyDocuments.length}:`, e.message);
+      }
+      // pausa humana entre archivos (anti-baneo)
+      if (i < replyDocuments.length - 1) await new Promise(r => setTimeout(r, 800 + Math.floor(Math.random() * 700)));
+    }
+    if (pendientes.length) {
+      const nombres = pendientes.filter(d => d.nombre).map(d => d.nombre);
+      await sendBot(msg, `Envié ${ok} de ${replyDocuments.length} archivos (límite de tiempo).` +
+        (nombres.length ? `\nFaltaron: ${nombres.join(', ')}.\nPídeme "el CV de [nombre]" para cada uno.` : '\nPídemelo de nuevo.')).catch(() => {});
+    } else if (fail) {
+      await sendBot(msg, `Envié ${ok} de ${replyDocuments.length} archivos. ${fail} fallaron; pídemelos de nuevo.`).catch(() => {});
+    }
+  }
+
   return sendStatus;
 }
 
@@ -660,6 +708,9 @@ function buildCapabilitiesManual(authorized) {
   }
   if (has('distribuidores')) L.push('- *Distribuidores:* "distribuidores de mayo", "últimos contactos"');
   if (has('candidates'))     L.push('- *Reclutamiento:* "candidatos de hoy", "qué vacante tiene más postulaciones"');
+  if (has('candidates'))     L.push('- *Lista por vacante:* "dame todos los candidatos de ayudante general"');
+  if (has('candidates'))     L.push('- *CVs:* "mándame los CV de operador de esta semana" (máx 10 por envío)');
+  if (has('candidates'))     L.push('- *PDF de candidatos:* "hazme un PDF con los candidatos de almacenista del mes"');
   if (has('candidates'))     L.push('- *Mercado laboral:* "busca en el mercado gerente de planta" — sueldos, vacantes similares y dónde hay candidatos');
   if (has('vacantes'))       L.push('- *Vacantes:* "qué vacantes hay abiertas"');
   if (has('messages'))       L.push('- *Consultas web:* "últimos mensajes de clientes"');

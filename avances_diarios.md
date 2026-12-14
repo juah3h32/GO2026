@@ -76,3 +76,10 @@
 - Pendiente: probar postulacion real web con CV en prod; CVs anteriores ya en Radar sin archivo no se recuperan (falta endpoint Radar para adjuntar CV a folio existente); WA: CV mandado DESPUES del registro no se adjunta.
 - Semaforo: amarillo (validar en prod)
 - Seguimiento: PDF seguia sin llegar. Causas extra: WA descargaba CV sin auth (401); web subia CV con sessionId falso y CV solo vivia en navegador. Fix: downloadWAMedia con auth, CV guardado por sesion en servidor, logs CON CV/SIN CV. Commit 318251b, push master, build OK.
+
+## 14/12/2026
+- Que hice: asistente WhatsApp (numeros autorizados, permiso candidates) con 3 funciones nuevas: lista completa de candidatos por vacante (hasta 100 nombres, rango de fechas), envio de CVs como adjunto (pregunta "semana, mes o todos" si no se dice periodo; por nombre; max 10 por envio, confirma desde 6), PDF con lista de candidatos (tabla multipagina, horizontal). Listas ya no cargan cv_base64 (menos memoria). Adjuntos solo se mandan si el texto salio OK (sin duplicados en reintento).
+- Revision adversarial + fixes: (1) numero RH vinculado a usuario del panel ahora ve SOLO sus candidatos/CVs (misma regla del panel, delegados incluidos; Admin, '*' o sin vinculo = todos; fail-closed); (2) adjuntos sin duplicar si la IA llama 2 veces; (3) limite de tiempo: corta antes de 60s y avisa que CVs faltaron; (4) extension del CV por tipo (jpg/png/docx); (5) listas leen hasta 5000 (antes 500 silencioso); (6) confirmacion guarda puesto/periodo en la pregunta; (7) respaldo SIN IA (si OpenAI cae): "cv [vacante] semana|mes|todos", "pdf candidatos [vacante] ...", "candidatos de [vacante]", "el cv de [nombre]"; (8) bug viejo: "ayuda" atrapaba "ayudante general"; "cuantos cv" ya no manda archivos.
+- Evidencia: npm run build OK; test local DB sqlite: parser 18 frases, alcance RH 5 casos, comandos sin IA 11 casos, tools IA (periodo, ambiguedad, tope, permisos), PDF 57 filas visual. Sin commit, sin deploy.
+- Pendiente: deploy; probar en WhatsApp real (10 CVs vs 60s).
+- Semaforo: amarillo (sin deploy)

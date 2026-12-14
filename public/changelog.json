@@ -1,6 +1,22 @@
 {
   "commits": [
     {
+      "hash": "552efe7",
+      "date": "2026-12-10",
+      "message": "avances diarios + changelog.json (fix CV Radar)",
+      "rawMessage": "chore: avances diarios + changelog.json (fix CV Radar)",
+      "type": "chore",
+      "area": "Reclutamiento"
+    },
+    {
+      "hash": "318251b",
+      "date": "2026-12-10",
+      "message": "PDF del CV no llegaba a Radar (WhatsApp y web)",
+      "rawMessage": "fix: PDF del CV no llegaba a Radar (WhatsApp y web)",
+      "type": "fix",
+      "area": "Reclutamiento"
+    },
+    {
       "hash": "3f117c3",
       "date": "2026-12-10",
       "message": "CVs no llegaban a GO Radar",
@@ -4138,11 +4154,11 @@
     }
   ],
   "stats": {
-    "total": 517,
+    "total": 519,
     "byType": {
-      "fix": 216,
+      "chore": 14,
+      "fix": 217,
       "update": 49,
-      "chore": 13,
       "feat": 106,
       "style": 12,
       "refactor": 2,
@@ -4151,18 +4167,18 @@
       "release": 110
     },
     "byArea": {
+      "Reclutamiento": 22,
       "General": 290,
       "Productos": 34,
       "Admin/API": 70,
       "Media": 60,
-      "Reclutamiento": 20,
       "SEO": 2,
       "Performance": 31,
       "UI": 4,
       "i18n": 6
     },
     "byMonth": {
-      "2026-12": 5,
+      "2026-12": 7,
       "2026-11": 72,
       "2026-10": 21,
       "2026-09": 2,
@@ -4174,6 +4190,12 @@
       "2026-03": 96
     },
     "byAreaType": {
+      "Reclutamiento": {
+        "chore": 1,
+        "fix": 10,
+        "feat": 8,
+        "update": 3
+      },
       "General": {
         "fix": 97,
         "chore": 12,
@@ -4203,11 +4225,6 @@
         "fix": 37,
         "perf": 3
       },
-      "Reclutamiento": {
-        "fix": 9,
-        "feat": 8,
-        "update": 3
-      },
       "SEO": {
         "feat": 2
       },
@@ -4228,5 +4245,5 @@
       }
     }
   },
-  "generatedAt": "2026-12-10T22:42:56.450Z"
+  "generatedAt": "2026-12-14T22:36:37.145Z"
 }
